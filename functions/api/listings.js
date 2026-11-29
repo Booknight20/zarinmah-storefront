@@ -295,8 +295,8 @@ async function postAction(request,env,user,fields,files){
     await requireComplete(user,env);
     const patch={read_at:new Date().toISOString()};
     const path=a==="mark_all_notifications_read"
-      ? "/rest/v1/user_notifications?user_id=eq."+user.id+"&read_at=is.null"
-      : "/rest/v1/user_notifications?id=eq."+Number(fields.notification_id)+"&user_id=eq."+user.id;
+      ? "/rest/v1/user_notifications?recipient_user_id=eq."+user.id+"&read_at=is.null"
+      : "/rest/v1/user_notifications?id=eq."+Number(fields.notification_id)+"&recipient_user_id=eq."+user.id;
     await sb(env,"PATCH",path,{auth:user.access_token,body:patch,headers:{Prefer:"return=minimal"}});
     return json({ok:true});
   }
@@ -307,7 +307,10 @@ async function postAction(request,env,user,fields,files){
     await sb(env,"POST","/rest/v1/site_visit_events",{publicRead:true,body:{visitor_id:visitor,session_id:session,path:/^\/[A-Za-z0-9/_-]{0,180}$/.test(path)?path:"/"},headers:{Prefer:"resolution=ignore-duplicates,return=minimal"}});
     return json({ok:true},202);
   }
-  if(a==="complete_profile")return proxyNative(request,env,"/api/profile-native");
+  if(a==="complete_profile"){
+    const target=new URL("/api/profile-native",new URL(request.url).origin);
+    return fetch(target,{method:"POST",headers:{Authorization:request.headers.get("Authorization")||"","Content-Type":"application/json"},body:JSON.stringify(fields)});
+  }
   if(a==="admin_listing_action")return json(await listingAction(user,env,fields,false));
   if(a==="owner_listing_action")return json(await listingAction(user,env,fields,true));
   if(a==="purchase")return json(await savePurchase(fields,user,env),201);
@@ -417,7 +420,7 @@ async function getAction(request,env,user,q){
   if(a==="admin_member_audit"){await requireRole(user,env);const id=clean(q.get("member_id"),80);if(!/^[0-9a-f-]{36}$/i.test(id))throw fail("شناسه عضو معتبر نیست.");const rows=await sb(env,"GET","/rest/v1/admin_audit_logs?select=id,actor_user_id,target_user_id,action,old_values,new_values,created_at&target_user_id=eq."+id+"&order=created_at.desc&limit=50",{auth:user.access_token});return json({ok:true,audit:rows||[]});}
   if(a==="admin_member_listings"){await requireRole(user,env);const id=clean(q.get("member_id"),80);if(!/^[0-9a-f-]{36}$/i.test(id))throw fail("شناسه عضو معتبر نیست.");const rows=await sb(env,"GET","/rest/v1/listings?select=id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,image_url_2,status,created_at,updated_at,deleted_at,invoice_path&owner_user_id=eq."+id+"&deleted_at=is.null&order=created_at.desc&limit=10",{auth:user.access_token});return json({ok:true,member_id:id,listings:(rows||[]).map(x=>({...publicListing(x),invoice_available:!!x.invoice_path}))});}
   if(a==="admin_invoice"){await requireRole(user,env);const id=Number(q.get("listing_id"));const rows=await sb(env,"GET","/rest/v1/listings?id=eq."+id+"&select=id,invoice_path&limit=1",{auth:user.access_token})||[];const path=rows[0]?.invoice_path;if(!path)throw fail("فاکتور خصوصی برای این آگهی ثبت نشده است.");const encoded=path.split("/").map(encodeURIComponent).join("/");const signed=await sb(env,"POST","/storage/v1/object/sign/listing-invoices/"+encoded,{auth:user.access_token,body:{expiresIn:90}});let url=signed?.signedURL||signed?.signedUrl;if(url?.startsWith("/"))url=STAGING_URL+"/storage/v1"+url;return json({ok:true,url,expires_in:90});}
-  if(a==="notifications"){await requireComplete(user,env);const rows=await sb(env,"GET","/rest/v1/user_notifications?select=id,title,message,read_at,created_at&user_id=eq."+user.id+"&order=created_at.desc&limit=50",{auth:user.access_token});return json({ok:true,notifications:rows||[]});}
+  if(a==="notifications"){await requireComplete(user,env);const rows=await sb(env,"GET","/rest/v1/user_notifications?select=id,title,message,read_at,created_at,request_id&recipient_user_id=eq."+user.id+"&order=created_at.desc&limit=50",{auth:user.access_token});return json({ok:true,notifications:rows||[]});}
   if(a==="admin_storage_usage")return json(await getAdminStorageUsage(user,env));
   return getPublicListings(env).then(json);
 }
