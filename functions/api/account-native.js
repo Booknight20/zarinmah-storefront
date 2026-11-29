@@ -93,7 +93,7 @@ export async function onRequest({ request, env }) {
     };
     const rparams = {
       select: "id,listing_id,buyer_name,buyer_mobile,message,status,created_at,updated_at,buyer_user_id",
-      order: "created_at.desc", limit: PAGE_SIZE, offset: (rp - 1) * PAGE_SIZE,
+      order: "created_at.desc", limit: 1000, offset: 0,
     };
     if (!admin) { lparams.owner_user_id = "eq." + user.id; rparams.buyer_user_id = "eq." + user.id; }
     if (ls === "pending" || ls === "published" || ls === "sold") lparams.status = "eq." + ls;
@@ -120,7 +120,32 @@ export async function onRequest({ request, env }) {
       setting(base, key, headersAuth, "seller_tariff_config", { free_listing_quota: 3, listing_price_toman: 25000, listing_duration_days: 30, packages: [] }),
     ]);
 
-    const ids = [...new Set(requestsResult.rows.map(x => x.listing_id).filter(Boolean))];
+    let sellerRequests = [];
+    if (!admin) {
+      const { rows: ownedListings } = await rest(base, key, headersAuth, "/rest/v1/listings", {
+        owner_user_id: "eq." + user.id, deleted_at: "is.null",
+        select: "id", limit: 1000,
+      });
+      const ownedIds = (ownedListings || []).map(x => x.id).filter(Boolean);
+      const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || "");
+      if (ownedIds.length && serviceKey) {
+        const { rows } = await rest(base, serviceKey, "Bearer " + serviceKey, "/rest/v1/purchase_requests", {
+          listing_id: "in.(" + ownedIds.join(",") + ")",
+          select: "id,listing_id,buyer_name,buyer_mobile,message,status,created_at,updated_at,buyer_user_id",
+          order: "created_at.desc", limit: 1000,
+        });
+        sellerRequests = (rows || []).map(x => ({ ...x, is_seller_request: true }));
+        if (requests_status !== "all") sellerRequests = sellerRequests.filter(x => x.status === requests_status);
+        if (requests_search) {
+          const term = requests_search.toLowerCase();
+          sellerRequests = sellerRequests.filter(x => [x.buyer_name,x.buyer_mobile,x.message].some(v => String(v || "").toLowerCase().includes(term)));
+        }
+      }
+    }
+    const allRequests = [...requestsResult.rows, ...sellerRequests].sort((a,b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    const requestsTotal = requestsResult.total + sellerRequests.length;
+    const pageRequests = allRequests.slice((rp - 1) * PAGE_SIZE, rp * PAGE_SIZE);
+    const ids = [...new Set(pageRequests.map(x => x.listing_id).filter(Boolean))];
     let listingMap = {};
     if (ids.length) {
       const { rows } = await rest(base, key, headersAuth, "/rest/v1/listings", {
@@ -128,13 +153,12 @@ export async function onRequest({ request, env }) {
       });
       listingMap = Object.fromEntries(rows.map(x => [String(x.id), x]));
     }
-    const purchaseRequests = requestsResult.rows.map(row => {
+    const purchaseRequests = pageRequests.map(row => {
       const listing = listingMap[String(row.listing_id)] || {};
       const out = { ...row, listing_title: listing.title || listing.product_type || ("آگهی شماره " + row.listing_id) };
-      // In the current marketplace model, the buyer does not pay an access fee.
-      // Seller contact is revealed only after the request has been approved.
-      if (["approved", "paid"].includes(row.status)) out.seller_contact = listing.seller_mobile || null;
-      if (!admin) delete out.buyer_mobile;
+      // No buyer access fee: reveal seller contact only after approval.
+      if (!row.is_seller_request && ["approved", "paid"].includes(row.status)) out.seller_contact = listing.seller_mobile || null;
+      if (!admin && !row.is_seller_request) delete out.buyer_mobile;
       return out;
     });
     const packages = Array.isArray(tariffConfig.packages) ? tariffConfig.packages.filter(p => p && p.active === true) : [];
@@ -145,7 +169,7 @@ export async function onRequest({ request, env }) {
       pagination: {
         per_page: PAGE_SIZE,
         listings: { page: lp, total: listingsResult.total, total_pages: Math.max(1, Math.ceil(listingsResult.total / PAGE_SIZE)), status: ls, search: lsearch },
-        requests: { page: rp, total: requestsResult.total, total_pages: Math.max(1, Math.ceil(requestsResult.total / PAGE_SIZE)), status: rs, search: rsearch },
+        requests: { page: rp, total: requestsTotal, total_pages: Math.max(1, Math.ceil(requestsTotal / PAGE_SIZE)), status: rs, search: rsearch },
       },
     });
   } catch (error) {
