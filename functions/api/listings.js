@@ -282,10 +282,13 @@ async function createListing(user,env,fields,files){
     photoObj=await upload(env,user,"listing-images","website/"+id+"."+photoExt,photo,["image/jpeg","image/png","image/webp"]);
     if(files.sellerPhoto2){const second=files.sellerPhoto2,ext=second.type==="image/png"?"png":second.type==="image/webp"?"webp":"jpg";photo2Obj=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,second,["image/jpeg","image/png","image/webp"]);}
     invoiceObj=await upload(env,user,"listing-invoices","website/"+id+"."+invoiceExt,invoice,["image/jpeg","image/png","image/webp","application/pdf"]);
-    const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,image_url_2:photo2Obj?.url||null,invoice_path:invoiceObj.path,status:"pending",seller_name:profile.full_name,seller_mobile:user.phone};
+    const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,image_url_2:photo2Obj?.url||null,invoice_path:invoiceObj.path,status:"pending", seller_name:profile.full_name,seller_mobile:user.phone||profile.mobile};
     const created=await sb(env,"POST","/rest/v1/rpc/zarinmah_create_seller_listing",{auth:user.access_token,body:{p_listing:payload}});
     if(!created?.listing?.id)throw fail("ثبت آگهی در پایگاه داده ناموفق بود.",502);
-    if(created.payment_required===true)return {ok:true,id:created.listing.id,status:"pending",payment_required:true,payment_order:created.payment_order||null,message:"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.",admin_notification_sent:false,invoice_sent:false};
+    if(created.payment_required===true){
+      const payment=await setting(env,"seller_payment_config",user.access_token,DEFAULT_PAYMENT);
+      return {ok:true,id:created.listing.id,status:"pending",payment_required:true,payment_order:created.payment_order||null,payment_config:{method:"manual_card_transfer",card_number:payment.card_number||"",card_owner:payment.card_owner||"",instructions:payment.instructions||DEFAULT_PAYMENT.instructions,receipt_deadline_hours:payment.receipt_deadline_hours||24},message:"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.",admin_notification_sent:false,invoice_sent:false};
+    }
     const listing={id:created.listing.id,seller_name:profile.full_name,seller_mobile:user.phone,product_type:product,weight,weight_unit:unit,purity:payload.purity,province,city,description,pricing_method:method,image_url:photoObj.url};
     const invoiceSent=await telegramInvoice(env,invoice,listing.id);
     const notified=await notifyTelegramListing(env,listing,invoiceSent);
