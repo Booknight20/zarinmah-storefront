@@ -2335,7 +2335,7 @@ footer { border-top:1px solid rgba(216,180,91,.14); }
         <div class="account-list" id="accountPayments" style="display:none"></div>
         <div class="account-list" id="accountPackages" style="display:none"></div>
         <div class="account-list account-support-view" id="accountSupport" style="display:none">
-          <section class="account-item"><strong>راهنمای استفاده از زرین ماه</strong><p>برای فروش طلا، از بخش «آگهی‌های من» آگهی ثبت کنید. آگهی پس از بررسی مدیر در سایت منتشر می‌شود.</p><p>برای خرید، از صفحه آگهی درخواست بفرستید. پس از تأیید فروشنده، مهلت پرداخت در بخش «درخواست‌ها» نمایش داده می‌شود.</p><p>تا پیش از پرداخت موفق، اطلاعات تماس فروشنده نمایش داده نمی‌شود.</p></section>
+          <section class="account-item"><strong>راهنمای استفاده از زرین ماه</strong><p>برای فروش طلا، از بخش «آگهی‌های من» آگهی ثبت کنید. آگهی پس از بررسی مدیر در سایت منتشر می‌شود.</p><p>برای خرید، از صفحه آگهی درخواست بفرستید. پس از تأیید فروشنده، مهلت پرداخت در بخش «درخواست‌ها» نمایش داده می‌شود.</p><p>پس از تأیید درخواست توسط فروشنده، اطلاعات تماس او در حساب شما نمایش داده می‌شود.</p></section>
           <section class="account-item"><strong>پشتیبانی زرین ماه</strong><p>اگر در ثبت آگهی، درخواست خرید یا حساب کاربری مشکلی دارید، از راه ارتباطی پشتیبانی درج‌شده در سایت کمک بگیرید.</p></section>
         </div>
         <button class="account-action account-refresh" type="button" onclick="loadAccountPanel()">به‌روزرسانی اطلاعات</button>
@@ -4971,12 +4971,14 @@ function renderAccountPanel(data) {
       }
     } else {
       if (item.status === "approved") {
-        const pay = makeElement("button", "account-action", "پرداخت ۵۰٬۰۰۰ تومان و دریافت شماره فروشنده");
-        pay.type = "button";
-        pay.dataset.expiryPayButton = "true";
-        pay.addEventListener("click", () => startPurchasePayment(item.id));
-        card.appendChild(pay);
-        card.appendChild(renderRequestDeadline(item));
+        card.appendChild(makeElement("p", "account-summary", item.seller_contact
+          ? "درخواست شما تأیید شده است. برای هماهنگی، با فروشنده تماس بگیرید و معامله را در طلافروشی معتبر انجام دهید."
+          : "درخواست شما تأیید شده است؛ اطلاعات تماس هنوز در دسترس نیست. برای پیگیری با پشتیبانی زرین ماه تماس بگیرید."));
+        if (item.seller_contact) {
+          const contact = makeElement("a", "account-action", "تماس با فروشنده: " + item.seller_contact);
+          contact.href = "tel:" + String(item.seller_contact).replace(/[^+0-9]/g, "");
+          card.appendChild(contact);
+        }
       }
       if (item.status === "rejected") {
         if (item.rejection_reason_label) card.appendChild(makeElement("p", "account-summary", "علت رد درخواست: " + item.rejection_reason_label));
