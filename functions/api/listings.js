@@ -218,6 +218,47 @@ async function createListing(user,env,fields,files){
     return {ok:true,id:created.listing.id,status:"pending",payment_required:created.payment_required===true,payment_order:created.payment_order||null,message:created.payment_required?"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.":"آگهی ثبت شد و پس از بررسی مدیر منتشر خواهد شد.",admin_notification_sent:false,invoice_sent:false};
   }catch(e){if(invoiceObj)await deleteObject(env,user,"listing-invoices",invoiceObj.path).catch(()=>{});if(photoObj)await deleteObject(env,user,"listing-images",photoObj.path).catch(()=>{});throw e;}
 }
+async function editListing(user,env,fields,files){
+  const profile=await requireComplete(user,env);
+  const id=Number(fields.listing_id);
+  if(!Number.isSafeInteger(id)||id<1)throw fail("شناسه آگهی معتبر نیست.");
+  const current=await sb(env,"GET","/rest/v1/listings?id=eq."+id+"&owner_user_id=eq."+user.id+"&select=id,owner_user_id,status,deleted_at,image_url,image_url_2,invoice_path&limit=1",{auth:user.access_token})||[];
+  const old=current[0];
+  if(!old||old.deleted_at||old.status!=="pending")throw fail("فقط آگهی در انتظار بررسی و متعلق به حساب شما قابل ویرایش است.",409);
+  if(String(fields.invoiceConfirm||"")!=="on"&&String(fields.invoiceConfirm)!=="true")throw fail("تأیید داشتن فاکتور معتبر الزامی است.");
+  const category=clean(fields.sellerItem,40);
+  const jewelry={"انگشتر":"انگشتر طلا","گوشواره":"گوشواره طلا","النگو":"النگو طلا","زنجیر":"زنجیر طلا","گردنبند":"گردنبند طلا","دستبند":"دستبند طلا","پابند":"پابند طلا","آویز":"آویز طلا","سایر زیورآلات":"زیورآلات طلا"};
+  const coins={"تمام سکه امامی":"سکه تمام امامی","تمام سکه بهار آزادی":"سکه تمام بهار آزادی","نیم سکه":"نیم‌سکه","ربع سکه":"ربع‌سکه","سکه یک گرمی بانک مرکزی":"سکه یک گرمی بانک مرکزی","سایر سکه‌ها":"سایر سکه‌ها"};
+  let product="",unit="gram",weightRaw=fields.sellerWeight||"";
+  if(category==="jewelry"){product=jewelry[clean(fields.jewelryType,80)];if(!product)throw fail("نوع زیورآلات را انتخاب کنید.");}
+  else if(category==="coin"){product=coins[clean(fields.coinType,80)];if(!product)throw fail("نوع سکه را انتخاب کنید.");}
+  else if(category==="parsian"){product="سکه پارسیان";unit="soot";weightRaw=digits(fields.parsianWeight||"");}
+  else if(category==="melted")product="طلای آب‌شده";else throw fail("دسته‌بندی محصول معتبر نیست.");
+  const weight=Number(digits(weightRaw).replace(/[٫٬,]/g,"."));if(!Number.isFinite(weight)||weight<=0)throw fail("وزن محصول معتبر وارد کنید.");
+  const province=clean(fields.province,80),city=clean(fields.city,100),description=clean(fields.sellerDescription,2000);
+  if(!PROVINCES.has(province)||!city||description.length<3)throw fail("استان، شهر و توضیحات محصول الزامی هستند.");
+  const method=clean(fields.pricingMethod,20);let price=null,value=null;
+  if(method==="fixed"){price=Number(digits(fields.fixedPrice));if(!Number.isSafeInteger(price)||price<=0)throw fail("قیمت ثابت معتبر وارد کنید.");}
+  else if(method==="percent"){value=Number(digits(fields.pricePercent).replace("٫","."));if(!Number.isFinite(value)||value<0||value>100)throw fail("درصد قیمت‌گذاری معتبر نیست.");}
+  else if(method==="amount"){value=Number(digits(fields.priceAmount));if(!Number.isSafeInteger(value)||value<=0)throw fail("مبلغ بالاتر از تابلو معتبر نیست.");}
+  else if(method!=="negotiable")throw fail("روش قیمت‌گذاری را انتخاب کنید.");
+  const photo=files.sellerPhoto||files.photo,photo2=files.sellerPhoto2,invoice=files.sellerInvoice||files.invoice;
+  let newPhoto=null,newPhoto2=null,newInvoice=null;
+  try{
+    const payload={title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,updated_at:new Date().toISOString()};
+    if(photo){const ext=photo.type==="image/png"?"png":photo.type==="image/webp"?"webp":"jpg";newPhoto=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,photo,["image/jpeg","image/png","image/webp"]);payload.image_url=newPhoto.url;}
+    if(photo2){const ext=photo2.type==="image/png"?"png":photo2.type==="image/webp"?"webp":"jpg";newPhoto2=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,photo2,["image/jpeg","image/png","image/webp"]);payload.image_url_2=newPhoto2.url;}
+    if(invoice){const ext=invoice.type==="application/pdf"?"pdf":invoice.type==="image/png"?"png":invoice.type==="image/webp"?"webp":"jpg";newInvoice=await upload(env,user,"listing-invoices","website/"+crypto.randomUUID()+"."+ext,invoice,["image/jpeg","image/png","image/webp","application/pdf"]);payload.invoice_path=newInvoice.path;}
+    const saved=await sb(env,"PATCH","/rest/v1/listings?id=eq."+id+"&owner_user_id=eq."+user.id+"&status=eq.pending&deleted_at=is.null",{auth:user.access_token,body:payload,headers:{Prefer:"return=representation"}});
+    if(!saved?.length)throw fail("ذخیره ویرایش انجام نشد؛ وضعیت آگهی را تازه‌سازی کنید.",409);
+    return {ok:true,id,status:"pending",message:"ویرایش آگهی ذخیره شد و برای بررسی مدیر باقی ماند.",admin_notification_sent:false,invoice_sent:false};
+  }catch(e){
+    if(newInvoice)await deleteObject(env,user,"listing-invoices",newInvoice.path).catch(()=>{});
+    if(newPhoto)await deleteObject(env,user,"listing-images",newPhoto.path).catch(()=>{});
+    if(newPhoto2)await deleteObject(env,user,"listing-images",newPhoto2.path).catch(()=>{});
+    throw e;
+  }
+}
 async function postAction(request,env,user,fields,files){
   const a=fields.action;
   if(a==="mark_notification_read"||a==="mark_all_notifications_read"){
@@ -240,6 +281,7 @@ async function postAction(request,env,user,fields,files){
   if(a==="admin_listing_action")return json(await listingAction(user,env,fields,false));
   if(a==="owner_listing_action")return json(await listingAction(user,env,fields,true));
   if(a==="purchase")return json(await savePurchase(fields,user,env),201);
+  if(a==="edit_listing")return json(await editListing(user,env,fields,files));
   if(a==="create_purchase_payment")throw fail("پرداخت برای نمایش اطلاعات فروشنده در مدل فعلی زرین ماه فعال نیست؛ درخواست خرید را ثبت کنید.",410);
   if(a==="create_seller_package_order"){
     await requireComplete(user,env);const result=await sb(env,"POST","/rest/v1/rpc/zarinmah_create_seller_package_order",{auth:user.access_token,body:{p_package_code:clean(fields.package_code,32).toLowerCase()}});
