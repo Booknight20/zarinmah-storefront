@@ -43,7 +43,8 @@ async function authUser(request,env){
   return {id:user.id,phone:user.phone||"",email:user.email||"",access_token:auth.slice(7)};
 }
 async function profileFor(user,env){
-  const rows=await sb(env,"GET",qurl(STAGING_URL,"/rest/v1/profiles",{id:"eq."+user.id,select:"id,full_name,mobile,email,username,province,city,address,national_id,is_active",limit:1}).pathname+qurl(STAGING_URL,"/rest/v1/profiles",{id:"eq."+user.id,select:"id,full_name,mobile,email,username,province,city,address,national_id,is_active",limit:1}).search,{auth:user.access_token})||[];
+  const u=qurl(STAGING_URL,"/rest/v1/profiles",{id:"eq."+user.id,select:"id,full_name,mobile,email,username,province,city,address,national_id,is_active",limit:1});
+  const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];
   return rows[0]||null;
 }
 async function requireComplete(user,env){
@@ -152,7 +153,9 @@ async function getAdminPayments(user,env){
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];
   const ids=[...new Set(rows.map(x=>x.user_id).filter(Boolean))];let profiles={};
   if(ids.length){const p=qurl(STAGING_URL,"/rest/v1/profiles",{id:"in.("+ids.join(",")+")",select:"id,full_name,mobile,username"});const ps=await sb(env,"GET",p.pathname+p.search,{auth:user.access_token})||[];for(const x of ps)profiles[x.id]=x;}
-  return {ok:true,payments:rows.map(x=>({...x,customer:profiles[x.user_id]||{}})),subscriptions:[]};
+  const su=qurl(STAGING_URL,"/rest/v1/seller_subscriptions",{select:"id,user_id,package_code,package_name,price_toman,listing_limit,starts_at,ends_at,status,created_at,payment_order_id",order:"ends_at.desc",limit:200});
+  const subscriptions=await sb(env,"GET",su.pathname+su.search,{auth:user.access_token})||[];
+  return {ok:true,payments:rows.map(x=>({...x,customer:profiles[x.user_id]||{}})),subscriptions:subscriptions.map(x=>({...x,customer:profiles[x.user_id]||{}}))};
 }
 async function listingAction(user,env,data,owner=false){
   if(owner)await requireComplete(user,env);else await requireRole(user,env,["admin","listing_manager"]);
@@ -217,6 +220,15 @@ async function createListing(user,env,fields,files){
 }
 async function postAction(request,env,user,fields,files){
   const a=fields.action;
+  if(a==="mark_notification_read"||a==="mark_all_notifications_read"){
+    await requireComplete(user,env);
+    const patch={read_at:new Date().toISOString()};
+    const path=a==="mark_all_notifications_read"
+      ? "/rest/v1/user_notifications?user_id=eq."+user.id+"&read_at=is.null"
+      : "/rest/v1/user_notifications?id=eq."+Number(fields.notification_id)+"&user_id=eq."+user.id;
+    await sb(env,"PATCH",path,{auth:user.access_token,body:patch,headers:{Prefer:"return=minimal"}});
+    return json({ok:true});
+  }
   if(a==="track_site_visit"){
     const visitor=clean(fields.visitor_id,64),session=clean(fields.session_id,64);
     if(!/^[0-9a-f-]{36}$/i.test(visitor)||!/^[0-9a-f-]{36}$/i.test(session))throw fail("شناسه بازدید معتبر نیست.");
