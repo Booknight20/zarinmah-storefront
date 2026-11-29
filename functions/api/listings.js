@@ -163,7 +163,7 @@ async function getAdminStorageUsage(user,env){
           processed++;if(processed>10000){truncated=true;break;}
           const name=clean(item.name,1000);
           if(item.id==null){
-            if(name&&!name.startsWith("/")&&!name.split("/").some(x=>!x||x==="."||x==="..")){const child=prefix+name.replace(/^\\/+|\\/+$/g,"")+"/";if(!visited.has(child))pending.push(child);}
+            if(name&&!name.startsWith("/")&&!name.split("/").some(x=>!x||x==="."||x==="..")){const child=prefix+name.replace(/^\/+|\/+$/g,"")+"/";if(!visited.has(child))pending.push(child);}
             continue;
           }
           files++;const meta=item.metadata||{};let size=meta.size??meta.contentLength??meta.content_length??item.size;
