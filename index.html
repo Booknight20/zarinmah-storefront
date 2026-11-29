@@ -2171,7 +2171,7 @@ footer { border-top:1px solid rgba(216,180,91,.14); }
     </div>
     <form id="purchaseForm">
       <input id="buyerName" type="hidden" value="">
-      <div class="form-note">درخواست شما ابتدا برای فروشنده ارسال می‌شود. اگر فروشنده آن را تأیید کند، می‌توانید با پرداخت ۵۰ هزار تومان اطلاعات تماس او را دریافت کنید. ثبت درخواست به معنی قطعی‌شدن معامله نیست.</div>
+      <div class="form-note">درخواست شما برای بررسی به فروشنده ارسال می‌شود. پس از تأیید، اطلاعات تماس فروشنده در حساب شما نمایش داده می‌شود. ثبت درخواست به معنی قطعی‌شدن معامله نیست.</div>
       <button class="btn" id="purchaseSubmit" type="submit" style="width:100%">ارسال درخواست به فروشنده</button>
     </form>
     <div id="purchaseResult" style="display:none">
@@ -2335,7 +2335,7 @@ footer { border-top:1px solid rgba(216,180,91,.14); }
         <div class="account-list" id="accountPayments" style="display:none"></div>
         <div class="account-list" id="accountPackages" style="display:none"></div>
         <div class="account-list account-support-view" id="accountSupport" style="display:none">
-          <section class="account-item"><strong>راهنمای استفاده از زرین ماه</strong><p>برای فروش طلا، از بخش «آگهی‌های من» آگهی ثبت کنید. آگهی پس از بررسی مدیر در سایت منتشر می‌شود.</p><p>برای خرید، از صفحه آگهی درخواست بفرستید. پس از تأیید فروشنده، مهلت پرداخت در بخش «درخواست‌ها» نمایش داده می‌شود.</p><p>پس از تأیید درخواست توسط فروشنده، اطلاعات تماس او در حساب شما نمایش داده می‌شود.</p></section>
+          <section class="account-item"><strong>راهنمای استفاده از زرین ماه</strong><p>برای فروش طلا، از بخش «آگهی‌های من» آگهی ثبت کنید. آگهی پس از بررسی مدیر در سایت منتشر می‌شود.</p><p>برای خرید، از صفحه آگهی درخواست بفرستید. پس از تأیید فروشنده، اطلاعات تماس او در بخش «درخواست‌ها» نمایش داده می‌شود و می‌توانید برای هماهنگی معامله اقدام کنید.</p><p>پس از تأیید درخواست توسط فروشنده، اطلاعات تماس او در حساب شما نمایش داده می‌شود.</p></section>
           <section class="account-item"><strong>پشتیبانی زرین ماه</strong><p>اگر در ثبت آگهی، درخواست خرید یا حساب کاربری مشکلی دارید، از راه ارتباطی پشتیبانی درج‌شده در سایت کمک بگیرید.</p></section>
         </div>
         <button class="account-action account-refresh" type="button" onclick="loadAccountPanel()">به‌روزرسانی اطلاعات</button>
@@ -4926,7 +4926,7 @@ function renderAccountPanel(data) {
   const requestHeadingText = makeElement("div", "");
   requestHeadingText.append(
     makeElement("h3", "", "درخواست‌های خرید"),
-    makeElement("p", "", "پیگیری درخواست‌ها، پاسخ فروشنده و مهلت پرداخت")
+    makeElement("p", "", "پیگیری درخواست‌ها و پاسخ فروشنده")
   );
   requestHeading.append(
     requestHeadingText,
@@ -4960,14 +4960,12 @@ function renderAccountPanel(data) {
         card.appendChild(actions);
       }
       if (item.status === "approved") {
-        card.appendChild(makeElement("p", "account-summary", "در انتظار پرداخت خریدار؛ اطلاعات تماس هنوز نمایش داده نمی‌شود."));
-        card.appendChild(renderRequestDeadline(item));
+        card.appendChild(makeElement("p", "account-summary", "درخواست توسط فروشنده تأیید شده است."));
       }
     } else if (admin || listingManager) {
       card.appendChild(makeElement("p", "", `خریدار: ${item.buyer_name || "—"} · تماس: ${item.buyer_mobile || "—"}`));
       if (item.status === "approved") {
-        card.appendChild(makeElement("p", "account-summary", "فروشنده درخواست را تأیید کرده و منتظر پرداخت خریدار است."));
-        card.appendChild(renderRequestDeadline(item));
+        card.appendChild(makeElement("p", "account-summary", "فروشنده درخواست را تأیید کرده است؛ اطلاعات تماس برای خریدار نمایش داده می‌شود."));
       }
     } else {
       if (item.status === "approved") {
