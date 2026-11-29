@@ -212,7 +212,7 @@ async function savePurchase(data,user,env){
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[],item=rows[0];
   if(!item||item.status!=="published"||item.deleted_at)throw fail("این آگهی دیگر برای خرید در دسترس نیست.");
   if(item.owner_user_id===user.id)throw fail("برای آگهی خودتان نمی‌توانید درخواست خرید ثبت کنید.");
-  const mobile=digits(user.phone).replace(/\D/g,"");if(!validPhone(mobile))throw fail("شماره تماس تأییدشده حساب معتبر نیست.");
+  const mobile=digits(user.phone||profile.mobile).replace(/\D/g,"");if(!validPhone(mobile))throw fail("شماره تماس تأییدشده حساب معتبر نیست.");
   if(mobile===digits(item.seller_mobile).replace(/\D/g,""))throw fail("شماره تماس خریدار و فروشنده نمی‌تواند یکسان باشد.");
   const duplicate=await sb(env,"GET","/rest/v1/purchase_requests?listing_id=eq."+id+"&buyer_mobile=eq."+mobile+"&status=in.(pending,forwarded)&select=id&limit=1",{auth:user.access_token})||[];
   if(duplicate.length)throw fail("درخواست قبلی شما برای این آگهی ثبت شده است.");
@@ -259,6 +259,10 @@ async function notifyTelegramListing(env,listing,invoiceSent){
 }
 async function createListing(user,env,fields,files){
   const profile=await requireComplete(user,env);
+  const sellerMobile=digits(user.phone||profile.mobile).replace(/\D/g,"");
+  if(!validPhone(sellerMobile))throw fail("شماره تماس معتبر در پروفایل ثبت نشده است.");
+  const submittedPhone=digits(fields.sellerPhone||"").replace(/\D/g,"");
+  if(submittedPhone&&submittedPhone!==sellerMobile)throw fail("شماره تماس آگهی باید با شماره تأییدشده حساب یکسان باشد.");
   const photo=files.sellerPhoto||files.photo,invoice=files.sellerInvoice||files.invoice;
   if(!photo||!invoice)throw fail("عکس محصول و فاکتور فروش الزامی هستند.");
   const category=clean(fields.sellerItem,40),jewelry={"انگشتر":"انگشتر طلا","گوشواره":"گوشواره طلا","النگو":"النگو طلا","زنجیر":"زنجیر طلا","گردنبند":"گردنبند طلا","دستبند":"دستبند طلا","پابند":"پابند طلا","آویز":"آویز طلا","سایر زیورآلات":"زیورآلات طلا"},coins={"تمام سکه امامی":"سکه تمام امامی","تمام سکه بهار آزادی":"سکه تمام بهار آزادی","نیم سکه":"نیم‌سکه","ربع سکه":"ربع‌سکه","سکه یک گرمی بانک مرکزی":"سکه یک گرمی بانک مرکزی","سایر سکه‌ها":"سایر سکه‌ها"};
@@ -282,14 +286,14 @@ async function createListing(user,env,fields,files){
     photoObj=await upload(env,user,"listing-images","website/"+id+"."+photoExt,photo,["image/jpeg","image/png","image/webp"]);
     if(files.sellerPhoto2){const second=files.sellerPhoto2,ext=second.type==="image/png"?"png":second.type==="image/webp"?"webp":"jpg";photo2Obj=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,second,["image/jpeg","image/png","image/webp"]);}
     invoiceObj=await upload(env,user,"listing-invoices","website/"+id+"."+invoiceExt,invoice,["image/jpeg","image/png","image/webp","application/pdf"]);
-    const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,image_url_2:photo2Obj?.url||null,invoice_path:invoiceObj.path,status:"pending", seller_name:profile.full_name,seller_mobile:user.phone||profile.mobile};
+    const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,image_url_2:photo2Obj?.url||null,invoice_path:invoiceObj.path,status:"pending", seller_name:profile.full_name,seller_mobile:sellerMobile};
     const created=await sb(env,"POST","/rest/v1/rpc/zarinmah_create_seller_listing",{auth:user.access_token,body:{p_listing:payload}});
     if(!created?.listing?.id)throw fail("ثبت آگهی در پایگاه داده ناموفق بود.",502);
     if(created.payment_required===true){
       const payment=await setting(env,"seller_payment_config",user.access_token,DEFAULT_PAYMENT);
       return {ok:true,id:created.listing.id,status:"pending",payment_required:true,payment_order:created.payment_order||null,payment_config:{method:"manual_card_transfer",card_number:payment.card_number||"",card_owner:payment.card_owner||"",instructions:payment.instructions||DEFAULT_PAYMENT.instructions,receipt_deadline_hours:payment.receipt_deadline_hours||24},message:"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.",admin_notification_sent:false,invoice_sent:false};
     }
-    const listing={id:created.listing.id,seller_name:profile.full_name,seller_mobile:user.phone,product_type:product,weight,weight_unit:unit,purity:payload.purity,province,city,description,pricing_method:method,image_url:photoObj.url};
+    const listing={id:created.listing.id,seller_name:profile.full_name,seller_mobile:sellerMobile,product_type:product,weight,weight_unit:unit,purity:payload.purity,province,city,description,pricing_method:method,image_url:photoObj.url};
     const invoiceSent=await telegramInvoice(env,invoice,listing.id);
     const notified=await notifyTelegramListing(env,listing,invoiceSent);
     return {ok:true,id:listing.id,status:"pending",payment_required:false,payment_order:null,message:"آگهی ثبت شد و در انتظار بررسی مدیر است. اگر پیام مدیر ارسال نشد، آگهی را دوباره ثبت نکنید.",admin_notification_sent:notified,invoice_sent:invoiceSent};
