@@ -437,6 +437,23 @@ async function postAction(request,env,user,fields,files){
     const result=await sb(env,"POST","/rest/v1/rpc/zarinmah_submit_payment_receipt",{auth:user.access_token,body:{p_order_id:id,p_amount_toman:amount,p_payer_name:clean(fields.payer_name,100),p_tracking_code:clean(fields.tracking_code,100),p_receipt_path:obj.path}});
     return json({ok:true,payment_order:result,message:"رسید دریافت شد و پس از بررسی مدیر نتیجه اعلام می‌شود."});
   }
+  if(a==="seller_purchase_action"){
+    await requireComplete(user,env);
+    const requestId=Number(fields.request_id),decision=clean(fields.request_action,20);
+    if(!Number.isSafeInteger(requestId)||requestId<1||!["approve","reject"].includes(decision))throw fail("شناسه یا عملیات درخواست معتبر نیست.");
+    const requests=await sb(env,"GET","/rest/v1/purchase_requests?id=eq."+requestId+"&select=id,listing_id,status,buyer_user_id&limit=1")||[];
+    const purchaseRequest=requests[0];if(!purchaseRequest||purchaseRequest.status!=="pending")throw fail("درخواست پیدا نشد یا قبلاً بررسی شده است.",409);
+    const listings=await sb(env,"GET","/rest/v1/listings?id=eq."+purchaseRequest.listing_id+"&select=id,owner_user_id,status,deleted_at&limit=1")||[];
+    const listing=listings[0];if(!listing||listing.owner_user_id!==user.id)throw fail("این درخواست متعلق به آگهی شما نیست.",403);
+    if(listing.status!=="published"||listing.deleted_at)throw fail("آگهی دیگر برای فروش فعال نیست.",409);
+    const now=new Date().toISOString();
+    const patch=decision==="approve"
+      ? {status:"approved",seller_approved_at:now,expires_at:null,updated_at:now}
+      : {status:"rejected",rejection_reason_code:clean(fields.rejection_reason_code,60)||null,rejection_reason_label:clean(fields.rejection_reason_label,500)||null,rejection_reason_text:clean(fields.rejection_reason_text,500)||null,updated_at:now};
+    const updated=await sb(env,"PATCH","/rest/v1/purchase_requests?id=eq."+requestId+"&status=eq.pending",{body:patch,headers:{Prefer:"return=representation"}});
+    if(!updated?.length)throw fail("ثبت پاسخ فروشنده انجام نشد؛ درخواست ممکن است هم‌زمان تغییر کرده باشد.",409);
+    return json({ok:true,request:updated[0],message:decision==="approve"?"درخواست خرید تأیید شد؛ اطلاعات تماس شما برای خریدار نمایش داده می‌شود.":"درخواست خرید رد شد."});
+  }
   if(a==="admin_purchase_action"){
     await requireRole(user,env);if(fields.request_action!=="forward")throw fail("عملیات درخواست خرید معتبر نیست.");
     const result=await sb(env,"PATCH","/rest/v1/purchase_requests?id=eq."+Number(fields.request_id)+"&status=eq.pending",{body:{status:"forwarded",updated_at:new Date().toISOString()},headers:{Prefer:"return=representation"}});
