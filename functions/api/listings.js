@@ -147,6 +147,36 @@ async function getAdminMembers(user,env,q){
   const total=rows.length,per=16;
   return {ok:true,members:rows.slice((page-1)*per,page*per),pagination:{page,per_page:per,total,total_pages:Math.max(1,Math.ceil(total/per)),search,status,role,listings:lf,sort}};
 }
+async function getAdminStorageUsage(user,env){
+  await requireRole(user,env);
+  const result=[],quota=1024**3;
+  for(const bucket of ["listing-images","listing-invoices"]){
+    let bytes=0,files=0,unknown=0,processed=0,truncated=false;
+    const pending=[""],visited=new Set();
+    while(pending.length&&!truncated){
+      const prefix=pending.shift();if(visited.has(prefix))continue;visited.add(prefix);
+      let offset=0;
+      while(true){
+        const objects=await sb(env,"POST","/storage/v1/object/list/"+bucket,{auth:user.access_token,body:{prefix,limit:1000,offset}})||[];
+        if(!Array.isArray(objects))throw fail("پاسخ فهرست فایل‌های Storage معتبر نیست.",502);
+        for(const item of objects){
+          processed++;if(processed>10000){truncated=true;break;}
+          const name=clean(item.name,1000);
+          if(item.id==null){
+            if(name&&!name.startsWith("/")&&!name.split("/").some(x=>!x||x==="."||x==="..")){const child=prefix+name.replace(/^\\/+|\\/+$/g,"")+"/";if(!visited.has(child))pending.push(child);}
+            continue;
+          }
+          files++;const meta=item.metadata||{};let size=meta.size??meta.contentLength??meta.content_length??item.size;
+          size=Number(size);if(!Number.isFinite(size)||size<0)unknown++;else bytes+=size;
+        }
+        if(truncated||objects.length<1000)break;
+        offset+=1000;if(offset>=10000){truncated=true;break;}
+      }
+    }
+    result.push({bucket,bytes,files,unknown_size_files:unknown,quota_bytes:quota,used_percent:Number((bytes/quota*100).toFixed(2)),truncated});
+  }
+  return {ok:true,storage:result,quota_bytes:quota};
+}
 async function getAdminPayments(user,env){
   await requireRole(user,env);
   const u=qurl(STAGING_URL,"/rest/v1/seller_payment_orders",{select:"*",order:"created_at.desc",limit:100});
@@ -388,7 +418,7 @@ async function getAction(request,env,user,q){
   if(a==="admin_member_listings"){await requireRole(user,env);const id=clean(q.get("member_id"),80);if(!/^[0-9a-f-]{36}$/i.test(id))throw fail("شناسه عضو معتبر نیست.");const rows=await sb(env,"GET","/rest/v1/listings?select=id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,image_url_2,status,created_at,updated_at,deleted_at,invoice_path&owner_user_id=eq."+id+"&deleted_at=is.null&order=created_at.desc&limit=10",{auth:user.access_token});return json({ok:true,member_id:id,listings:(rows||[]).map(x=>({...publicListing(x),invoice_available:!!x.invoice_path}))});}
   if(a==="admin_invoice"){await requireRole(user,env);const id=Number(q.get("listing_id"));const rows=await sb(env,"GET","/rest/v1/listings?id=eq."+id+"&select=id,invoice_path&limit=1",{auth:user.access_token})||[];const path=rows[0]?.invoice_path;if(!path)throw fail("فاکتور خصوصی برای این آگهی ثبت نشده است.");const encoded=path.split("/").map(encodeURIComponent).join("/");const signed=await sb(env,"POST","/storage/v1/object/sign/listing-invoices/"+encoded,{auth:user.access_token,body:{expiresIn:90}});let url=signed?.signedURL||signed?.signedUrl;if(url?.startsWith("/"))url=STAGING_URL+"/storage/v1"+url;return json({ok:true,url,expires_in:90});}
   if(a==="notifications"){await requireComplete(user,env);const rows=await sb(env,"GET","/rest/v1/user_notifications?select=id,title,message,read_at,created_at&user_id=eq."+user.id+"&order=created_at.desc&limit=50",{auth:user.access_token});return json({ok:true,notifications:rows||[]});}
-  if(a==="admin_storage_usage"){await requireRole(user,env);return json({ok:true,storage:[],quota_bytes:1073741824,notice:"گزارش دقیق Storage در مرحله بعدی مهاجرت تکمیل می‌شود."});}
+  if(a==="admin_storage_usage")return json(await getAdminStorageUsage(user,env));
   return getPublicListings(env).then(json);
 }
 export async function onRequest({request,env}){
