@@ -307,7 +307,14 @@ async function postAction(request,env,user,fields,files){
   if(a==="admin_banner_save"||a==="admin_banner_delete"){
     const target=new URL("/api/banners-native",new URL(request.url).origin);
     const headers=new Headers({Authorization:request.headers.get("Authorization")||""});
-    return fetch(target,{method:a==="admin_banner_delete"?"DELETE":"POST",headers,body:a==="admin_banner_delete"?JSON.stringify({banner_id:fields.banner_id}):request.clone().body});
+    if(a==="admin_banner_delete") {
+      headers.set("Content-Type","application/json");
+      return fetch(target,{method:"DELETE",headers,body:JSON.stringify({banner_id:fields.banner_id})});
+    }
+    const form=new FormData();
+    for(const [key,value] of Object.entries(fields)) form.set(key,String(value));
+    for(const [key,file] of Object.entries(files)) form.set(key,file,file.name);
+    return fetch(target,{method:"POST",headers,body:form});
   }
   if(files.sellerPhoto||files.photo||files.sellerInvoice||files.invoice)return json(await createListing(user,env,fields,files),201);
   throw fail("این عملیات در نسخه فعلی API پشتیبانی نمی‌شود: "+clean(a,60),400);
