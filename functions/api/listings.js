@@ -218,6 +218,42 @@ async function savePurchase(data,user,env){
   if(!result?.[0])throw fail("ثبت درخواست خرید ناموفق بود.",502);
   return {ok:true,request_id:result[0].id,admin_notification_sent:false,message:"درخواست خرید ثبت شد. برای هماهنگی، منتظر بررسی مدیر بمانید."};
 }
+function htmlSafe(value){return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+async function telegramCall(env,method,payload){
+  const token=String(env.TELEGRAM_BOT_TOKEN||"").trim();if(!token)return false;
+  try{
+    const response=await fetch("https://api.telegram.org/bot"+token+"/"+method,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
+    const data=await response.json().catch(()=>null);return response.ok&&data?.ok===true;
+  }catch{return false;}
+}
+async function telegramInvoice(env,file,listingId){
+  const token=String(env.TELEGRAM_BOT_TOKEN||"").trim();if(!token)return false;
+  try{
+    const form=new FormData();form.set("chat_id","8816884849");form.set("caption","🧾 فاکتور خصوصی آگهی "+listingId);form.set("document",file,file.name||"invoice");
+    const response=await fetch("https://api.telegram.org/bot"+token+"/sendDocument",{method:"POST",body:form,signal:AbortSignal.timeout(30000)});
+    const data=await response.json().catch(()=>null);return response.ok&&data?.ok===true;
+  }catch{return false;}
+}
+async function notifyTelegramListing(env,listing,invoiceSent){
+  const labels={fixed:"قیمت ثابت",percent:"درصد بالاتر از تابلو",amount:"مبلغ بالاتر از تابلو",negotiable:"توافقی"};
+  const text="🆕 <b>آگهی جدید از سایت زرین ماه</b>\n\n"+
+    "🆔 آگهی: <code>"+listing.id+"</code>\n"+
+    "👤 فروشنده: "+htmlSafe(listing.seller_name)+"\n"+
+    "📞 تماس: <code>"+htmlSafe(listing.seller_mobile)+"</code>\n"+
+    "💎 کالا: "+htmlSafe(listing.product_type)+"\n"+
+    "⚖️ وزن: "+htmlSafe(listing.weight)+" "+htmlSafe(listing.weight_unit==="soot"?"سوت":"گرم")+"\n"+
+    "🔎 عیار: "+htmlSafe(listing.purity||"ثبت نشده")+"\n"+
+    "📍 محل: "+htmlSafe(listing.province)+"، "+htmlSafe(listing.city)+"\n"+
+    "💰 روش قیمت‌گذاری: "+labels[listing.pricing_method]+"\n"+
+    "📝 توضیحات: "+htmlSafe(listing.description)+"\n\n"+
+    "🧾 ارسال فاکتور به مدیر: "+(invoiceSent?"موفق":"ناموفق")+"\n⚠️ تا تأیید مدیر، آگهی عمومی نمی‌شود.";
+  const keyboard={inline_keyboard:[[{text:"✅ تأیید و انتشار",callback_data:"approve_web:"+listing.id},{text:"❌ رد آگهی",callback_data:"reject_web:"+listing.id}]]};
+  if(listing.image_url){
+    const sent=await telegramCall(env,"sendPhoto",{chat_id:"8816884849",photo:listing.image_url,caption:text.slice(0,1000),parse_mode:"HTML",reply_markup:keyboard});
+    if(sent)return true;
+  }
+  return telegramCall(env,"sendMessage",{chat_id:"8816884849",text,parse_mode:"HTML",reply_markup:keyboard,disable_web_page_preview:true});
+}
 async function createListing(user,env,fields,files){
   const profile=await requireComplete(user,env);
   const photo=files.sellerPhoto||files.photo,invoice=files.sellerInvoice||files.invoice;
@@ -245,7 +281,11 @@ async function createListing(user,env,fields,files){
     const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,invoice_path:invoiceObj.path,status:"pending",seller_name:profile.full_name,seller_mobile:user.phone};
     const created=await sb(env,"POST","/rest/v1/rpc/zarinmah_create_seller_listing",{auth:user.access_token,body:{p_listing:payload}});
     if(!created?.listing?.id)throw fail("ثبت آگهی در پایگاه داده ناموفق بود.",502);
-    return {ok:true,id:created.listing.id,status:"pending",payment_required:created.payment_required===true,payment_order:created.payment_order||null,message:created.payment_required?"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.":"آگهی ثبت شد و پس از بررسی مدیر منتشر خواهد شد.",admin_notification_sent:false,invoice_sent:false};
+    if(created.payment_required===true)return {ok:true,id:created.listing.id,status:"pending",payment_required:true,payment_order:created.payment_order||null,message:"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.",admin_notification_sent:false,invoice_sent:false};
+    const listing={id:created.listing.id,seller_name:profile.full_name,seller_mobile:user.phone,product_type:product,weight,weight_unit:unit,purity:payload.purity,province,city,description,pricing_method:method,image_url:photoObj.url};
+    const invoiceSent=await telegramInvoice(env,invoice,listing.id);
+    const notified=await notifyTelegramListing(env,listing,invoiceSent);
+    return {ok:true,id:listing.id,status:"pending",payment_required:false,payment_order:null,message:"آگهی ثبت شد و در انتظار بررسی مدیر است. اگر پیام مدیر ارسال نشد، آگهی را دوباره ثبت نکنید.",admin_notification_sent:notified,invoice_sent:invoiceSent};
   }catch(e){if(invoiceObj)await deleteObject(env,user,"listing-invoices",invoiceObj.path).catch(()=>{});if(photoObj)await deleteObject(env,user,"listing-images",photoObj.path).catch(()=>{});throw e;}
 }
 async function editListing(user,env,fields,files){
