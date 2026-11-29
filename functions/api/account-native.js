@@ -121,15 +121,19 @@ export async function onRequest({ request, env }) {
     ]);
 
     const ids = [...new Set(requestsResult.rows.map(x => x.listing_id).filter(Boolean))];
-    let titleMap = {};
+    let listingMap = {};
     if (ids.length) {
       const { rows } = await rest(base, key, headersAuth, "/rest/v1/listings", {
-        id: "in.(" + ids.join(",") + ")", select: "id,title,product_type", limit: ids.length,
+        id: "in.(" + ids.join(",") + ")", select: "id,title,product_type,seller_mobile", limit: ids.length,
       });
-      titleMap = Object.fromEntries(rows.map(x => [String(x.id), x.title || x.product_type || "آگهی"]));
+      listingMap = Object.fromEntries(rows.map(x => [String(x.id), x]));
     }
     const purchaseRequests = requestsResult.rows.map(row => {
-      const out = { ...row, listing_title: titleMap[String(row.listing_id)] || ("آگهی شماره " + row.listing_id) };
+      const listing = listingMap[String(row.listing_id)] || {};
+      const out = { ...row, listing_title: listing.title || listing.product_type || ("آگهی شماره " + row.listing_id) };
+      // In the current marketplace model, the buyer does not pay an access fee.
+      // Seller contact is revealed only after the request has been approved.
+      if (["approved", "paid"].includes(row.status)) out.seller_contact = listing.seller_mobile || null;
       if (!admin) delete out.buyer_mobile;
       return out;
     });
