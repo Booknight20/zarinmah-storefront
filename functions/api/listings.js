@@ -214,7 +214,7 @@ async function savePurchase(data,user,env){
   if(item.owner_user_id===user.id)throw fail("برای آگهی خودتان نمی‌توانید درخواست خرید ثبت کنید.");
   const mobile=digits(user.phone).replace(/\D/g,"");if(!validPhone(mobile))throw fail("شماره تماس تأییدشده حساب معتبر نیست.");
   const row={listing_id:id,buyer_user_id:user.id,buyer_name:profile.full_name,buyer_mobile:mobile,message:clean(data.message||"درخواست خرید از سایت زرین ماه",1000),status:"pending",created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
-  const result=await sb(env,"POST","/rest/v1/purchase_requests",{auth:user.access_token,body:row,headers:{Prefer:"return=representation"}});
+  const result=await sb(env,"POST","/rest/v1/purchase_requests",{body:row,headers:{Prefer:"return=representation"}});
   if(!result?.[0])throw fail("ثبت درخواست خرید ناموفق بود.",502);
   return {ok:true,request_id:result[0].id,admin_notification_sent:false,message:"درخواست خرید ثبت شد. برای هماهنگی، منتظر بررسی مدیر بمانید."};
 }
@@ -319,7 +319,7 @@ async function editListing(user,env,fields,files){
     if(photo){const ext=photo.type==="image/png"?"png":photo.type==="image/webp"?"webp":"jpg";newPhoto=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,photo,["image/jpeg","image/png","image/webp"]);payload.image_url=newPhoto.url;}
     if(photo2){const ext=photo2.type==="image/png"?"png":photo2.type==="image/webp"?"webp":"jpg";newPhoto2=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,photo2,["image/jpeg","image/png","image/webp"]);payload.image_url_2=newPhoto2.url;}
     if(invoice){const ext=invoice.type==="application/pdf"?"pdf":invoice.type==="image/png"?"png":invoice.type==="image/webp"?"webp":"jpg";newInvoice=await upload(env,user,"listing-invoices","website/"+crypto.randomUUID()+"."+ext,invoice,["image/jpeg","image/png","image/webp","application/pdf"]);payload.invoice_path=newInvoice.path;}
-    const saved=await sb(env,"PATCH","/rest/v1/listings?id=eq."+id+"&owner_user_id=eq."+user.id+"&status=eq.pending&deleted_at=is.null",{auth:user.access_token,body:payload,headers:{Prefer:"return=representation"}});
+    const saved=await sb(env,"PATCH","/rest/v1/listings?id=eq."+id+"&owner_user_id=eq."+user.id+"&status=eq.pending&deleted_at=is.null",{body:payload,headers:{Prefer:"return=representation"}});
     if(!saved?.length)throw fail("ذخیره ویرایش انجام نشد؛ وضعیت آگهی را تازه‌سازی کنید.",409);
     return {ok:true,id,status:"pending",message:"ویرایش آگهی ذخیره شد و برای بررسی مدیر باقی ماند.",admin_notification_sent:false,invoice_sent:false};
   }catch(e){
@@ -428,7 +428,7 @@ async function postAction(request,env,user,fields,files){
   }
   if(a==="admin_purchase_action"){
     await requireRole(user,env);if(fields.request_action!=="forward")throw fail("عملیات درخواست خرید معتبر نیست.");
-    const result=await sb(env,"PATCH","/rest/v1/purchase_requests?id=eq."+Number(fields.request_id)+"&status=eq.pending",{auth:user.access_token,body:{status:"forwarded",updated_at:new Date().toISOString()},headers:{Prefer:"return=representation"}});
+    const result=await sb(env,"PATCH","/rest/v1/purchase_requests?id=eq."+Number(fields.request_id)+"&status=eq.pending",{body:{status:"forwarded",updated_at:new Date().toISOString()},headers:{Prefer:"return=representation"}});
     if(!result?.length)throw fail("درخواست پیدا نشد یا قبلاً بررسی شده است.");return json({ok:true,request:result[0],message:"درخواست به وضعیت بررسی‌شده تغییر کرد."});
   }
   if(a==="admin_banner_save"||a==="admin_banner_delete"){
