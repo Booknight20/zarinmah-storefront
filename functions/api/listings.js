@@ -213,6 +213,9 @@ async function savePurchase(data,user,env){
   if(!item||item.status!=="published"||item.deleted_at)throw fail("این آگهی دیگر برای خرید در دسترس نیست.");
   if(item.owner_user_id===user.id)throw fail("برای آگهی خودتان نمی‌توانید درخواست خرید ثبت کنید.");
   const mobile=digits(user.phone).replace(/\D/g,"");if(!validPhone(mobile))throw fail("شماره تماس تأییدشده حساب معتبر نیست.");
+  if(mobile===digits(item.seller_mobile).replace(/\D/g,""))throw fail("شماره تماس خریدار و فروشنده نمی‌تواند یکسان باشد.");
+  const duplicate=await sb(env,"GET","/rest/v1/purchase_requests?listing_id=eq."+id+"&buyer_mobile=eq."+mobile+"&status=in.(pending,forwarded)&select=id&limit=1",{auth:user.access_token})||[];
+  if(duplicate.length)throw fail("درخواست قبلی شما برای این آگهی ثبت شده است.");
   const row={listing_id:id,buyer_user_id:user.id,buyer_name:profile.full_name,buyer_mobile:mobile,message:clean(data.message||"درخواست خرید از سایت زرین ماه",1000),status:"pending",created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
   const result=await sb(env,"POST","/rest/v1/purchase_requests",{body:row,headers:{Prefer:"return=representation"}});
   if(!result?.[0])throw fail("ثبت درخواست خرید ناموفق بود.",502);
@@ -274,11 +277,12 @@ async function createListing(user,env,fields,files){
   else if(method==="amount"){value=Number(digits(fields.priceAmount));if(!Number.isSafeInteger(value)||value<=0)throw fail("مبلغ بالاتر از تابلو معتبر نیست.");}
   else if(method!=="negotiable")throw fail("روش قیمت‌گذاری را انتخاب کنید.");
   const id=crypto.randomUUID(),photoExt=photo.type==="image/png"?"png":photo.type==="image/webp"?"webp":"jpg",invoiceExt=invoice.type==="application/pdf"?"pdf":invoice.type==="image/png"?"png":invoice.type==="image/webp"?"webp":"jpg";
-  let photoObj=null,invoiceObj=null;
+  let photoObj=null,photo2Obj=null,invoiceObj=null;
   try{
     photoObj=await upload(env,user,"listing-images","website/"+id+"."+photoExt,photo,["image/jpeg","image/png","image/webp"]);
+    if(files.sellerPhoto2){const second=files.sellerPhoto2,ext=second.type==="image/png"?"png":second.type==="image/webp"?"webp":"jpg";photo2Obj=await upload(env,user,"listing-images","website/"+crypto.randomUUID()+"."+ext,second,["image/jpeg","image/png","image/webp"]);}
     invoiceObj=await upload(env,user,"listing-invoices","website/"+id+"."+invoiceExt,invoice,["image/jpeg","image/png","image/webp","application/pdf"]);
-    const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,invoice_path:invoiceObj.path,status:"pending",seller_name:profile.full_name,seller_mobile:user.phone};
+    const payload={owner_user_id:user.id,title:clean(fields.title,150)||product,product_type:product,weight,weight_unit:unit,purity:clean(fields.sellerKarat,60)||null,province,city,description,pricing_method:method,pricing_value:value,price,image_url:photoObj.url,image_url_2:photo2Obj?.url||null,invoice_path:invoiceObj.path,status:"pending",seller_name:profile.full_name,seller_mobile:user.phone};
     const created=await sb(env,"POST","/rest/v1/rpc/zarinmah_create_seller_listing",{auth:user.access_token,body:{p_listing:payload}});
     if(!created?.listing?.id)throw fail("ثبت آگهی در پایگاه داده ناموفق بود.",502);
     if(created.payment_required===true)return {ok:true,id:created.listing.id,status:"pending",payment_required:true,payment_order:created.payment_order||null,message:"آگهی ذخیره شد؛ پس از ثبت رسید پرداخت در صف بررسی قرار می‌گیرد.",admin_notification_sent:false,invoice_sent:false};
@@ -286,7 +290,7 @@ async function createListing(user,env,fields,files){
     const invoiceSent=await telegramInvoice(env,invoice,listing.id);
     const notified=await notifyTelegramListing(env,listing,invoiceSent);
     return {ok:true,id:listing.id,status:"pending",payment_required:false,payment_order:null,message:"آگهی ثبت شد و در انتظار بررسی مدیر است. اگر پیام مدیر ارسال نشد، آگهی را دوباره ثبت نکنید.",admin_notification_sent:notified,invoice_sent:invoiceSent};
-  }catch(e){if(invoiceObj)await deleteObject(env,user,"listing-invoices",invoiceObj.path).catch(()=>{});if(photoObj)await deleteObject(env,user,"listing-images",photoObj.path).catch(()=>{});throw e;}
+  }catch(e){if(invoiceObj)await deleteObject(env,user,"listing-invoices",invoiceObj.path).catch(()=>{});if(photo2Obj)await deleteObject(env,user,"listing-images",photo2Obj.path).catch(()=>{});if(photoObj)await deleteObject(env,user,"listing-images",photoObj.path).catch(()=>{});throw e;}
 }
 async function editListing(user,env,fields,files){
   const profile=await requireComplete(user,env);
