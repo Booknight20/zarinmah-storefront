@@ -500,7 +500,7 @@ export async function onRequest({request,env}){
     const q=new URL(request.url).searchParams;
     if(request.method==="GET"){
       const action=q.get("action");
-      if(action==="site_slogans"||action==="banners")return getAction(request,env,null,q);
+      if(!action||action==="site_slogans"||action==="banners")return getAction(request,env,null,q);
       const user=await authUser(request,env);
       return await getAction(request,env,user,q);
     }
