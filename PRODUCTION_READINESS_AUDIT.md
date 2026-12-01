@@ -94,3 +94,35 @@ Therefore this branch is currently Staging-only and is NOT safe to deploy agains
 7. Only after explicit user approval, plan the main-domain DNS cutover.
 
 No database migration or production cutover has been performed.
+
+
+## Follow-up audit and implementation progress — 2026-12-01
+
+### Production code changes prepared in this branch
+
+- Added `functions/_shared/supabase-env.js` with an explicit fail-closed allowlist:
+  - `staging` -> Staging project URL.
+  - `production` -> Production project URL.
+- Updated the native listing, account, profile, banner, market and public-config handlers to resolve the project from `ZARINMAH_DEPLOYMENT_ENV` plus `SUPABASE_URL`; no handler should infer or silently switch projects.
+- Public config returns only the publishable key, URL and environment label. The service-role key remains server-only.
+- Staging-only email-account exception remains explicitly limited to the Staging URL.
+- A repository-wide scan of all 10 JavaScript files under `functions/` found no unexpected hardcoded Staging references; remaining references are the allowlist and the Staging-only test-account exception.
+- Added `CLOUDFLARE_PRODUCTION_ENV.md` documenting the required bindings. No Cloudflare Production project or secrets have been created/configured yet.
+
+### Additional schema/security findings
+
+- Production's `purchase_requests.status` check currently allows legacy values `accepted/cancelled/completed`; Staging's current code uses `approved/expired/paid`. The draft migration deliberately keeps both sets to avoid invalidating legacy rows.
+- Production's `user_roles` check allows only `user/admin`; staff roles must be added before the manager workflows can work.
+- Staging grants `SELECT` but not `INSERT/UPDATE` on `profiles` to `authenticated`, even though the profile endpoint writes using the user's JWT. This can break profile completion. The Production security draft includes narrow grants paired with own-row RLS policies.
+- Staging has no `SELECT` policy/grant for `user_notifications`, while the native API reads notifications using the user's JWT. The Production security draft adds an own-recipient-only read policy and grant.
+- Production currently has no Storage policies; Staging's bucket policies were inspected. The draft adds owner-scoped upload/delete policies and admin-only management, without changing the existing Production image/invoice bucket settings.
+- Production has no `payment-receipts` bucket. The draft creates only this missing private bucket and leaves existing buckets untouched.
+- The legacy `purchase_access_payments` table was intentionally excluded from the Production draft because the current business model no longer charges buyers to reveal seller contact information and the current native API has no dependency on that table.
+
+### Draft migrations committed (not executed)
+
+1. `20261201000100_production_additive_schema.sql` — additive profile/listing/request columns, operational tables, indexes, compatible status constraints and RLS enablement.
+2. `20261201000200_production_rls_storage.sql` — private admin helper, table policies, narrowly scoped grants, Storage bucket/policies.
+3. `20261201000300_production_rpc_functions.sql` — reviewed RPC/trigger functions with pinned search paths and authenticated-only execute grants; seller listing creation adds server-side profile completeness checks.
+
+All three files are preparation only. They have not been run against either Supabase project. They must receive a final SQL review and be tested on a disposable copy before Production approval.
