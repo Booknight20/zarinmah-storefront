@@ -34,7 +34,7 @@ export async function onRequestGet({ env }) {
   const key = config.publishableKey;
 
   if (!key) {
-    return json({ ok: false, error: "Staging publishable key is not configured." }, 503);
+    return json({ ok: false, error: "Supabase publishable key is not configured." }, 503);
   }
 
   const query = new URLSearchParams({
