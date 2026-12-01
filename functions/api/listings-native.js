@@ -1,4 +1,4 @@
-const STAGING_URL = "https://qijahxokldkaqmjinfvy.supabase.co";
+import { resolveSupabaseConfig } from "../_shared/supabase-env.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -26,12 +26,13 @@ export async function onRequestOptions() {
 }
 
 export async function onRequestGet({ env }) {
-  const url = (env.SUPABASE_URL || "").replace(/\/$/, "");
-  const key = env.PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || "";
-
-  if (url !== STAGING_URL) {
-    return json({ ok: false, error: "Staging Supabase URL is not configured." }, 503);
+  let config;
+  try { config = resolveSupabaseConfig(env); } catch {
+    return json({ ok: false, error: "Supabase deployment configuration is invalid." }, 503);
   }
+  const url = config.url;
+  const key = config.publishableKey;
+
   if (!key) {
     return json({ ok: false, error: "Staging publishable key is not configured." }, 503);
   }
@@ -56,7 +57,7 @@ export async function onRequestGet({ env }) {
     if (!response.ok) {
       return json({
         ok: false,
-        error: "Staging listings query failed.",
+        error: "Supabase listings query failed.",
         status: response.status,
         details: body?.message || body?.hint || body?.details || null,
       }, 502);
@@ -97,8 +98,8 @@ export async function onRequestGet({ env }) {
       };
     });
 
-    return json({ ok: true, listings, source: "supabase-staging" });
+    return json({ ok: true, listings, source: "supabase-" + config.mode });
   } catch {
-    return json({ ok: false, error: "Could not reach Staging Supabase." }, 502);
+    return json({ ok: false, error: "Could not reach Supabase." }, 502);
   }
 }
