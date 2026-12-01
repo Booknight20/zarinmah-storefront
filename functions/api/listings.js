@@ -21,7 +21,7 @@ function validNationalId(v){
   return Number(x[9])===(r<2?r:11-r);
 }
 function qurl(base,path,params={}){const u=new URL(base+path);for(const [k,v] of Object.entries(params))if(v!==undefined&&v!==null&&v!=="")u.searchParams.set(k,String(v));return u;}
-async function sb(env,method,path,{auth=null,publicRead=false,body=null,headers={}}={}){
+async function sb(env,method,path,{auth=null,publicRead=false,body=null,headers={},debugStage=null}={}){
   const base=String(env.SUPABASE_URL||"").replace(/\/$/,"");
   const pub=String(env.PUBLIC_SUPABASE_PUBLISHABLE_KEY||env.SUPABASE_PUBLISHABLE_KEY||"");
   const service=String(env.SUPABASE_SERVICE_ROLE_KEY||"");
@@ -32,7 +32,7 @@ async function sb(env,method,path,{auth=null,publicRead=false,body=null,headers=
   if(body!==null)h["Content-Type"]="application/json";
   const response=await fetch(base+path,{method,headers:h,body:body===null?undefined:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
   const raw=await response.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
-  if(!response.ok){const message=data?.message||data?.details||data?.hint||("Supabase "+response.status);throw fail(message,response.status>=400&&response.status<500?response.status:502);}
+  if(!response.ok){const message=data?.message||data?.details||data?.hint||("Supabase "+response.status);throw fail(debugStage?message+" [debug:"+debugStage+"]":message,response.status>=400&&response.status<500?response.status:502);}
   return data;
 }
 async function authUser(request,env){
@@ -131,12 +131,12 @@ async function getAdminMembers(user,env,q){
   const p={select:"id,full_name,mobile,province,city,address,national_id,is_active,created_at,updated_at",order:"created_at.desc",limit:10000};
   if(search)p.or="(full_name.ilike.*"+search+"*,mobile.ilike.*"+search+"*)";
   if(status==="active")p.is_active="eq.true";if(status==="inactive")p.is_active="eq.false";
-  const u=qurl(STAGING_URL,"/rest/v1/profiles",p),members=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];
+  const u=qurl(STAGING_URL,"/rest/v1/profiles",p),members=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token,debugStage:"admin_members.profiles"})||[];
   const ids=members.map(x=>x.id).filter(Boolean);let roles={},counts={};
   if(ids.length){
     const ru=qurl(STAGING_URL,"/rest/v1/user_roles",{select:"user_id,role",user_id:"in.("+ids.join(",")+")",limit:10000});
     const lr=qurl(STAGING_URL,"/rest/v1/listings",{select:"owner_user_id,status,deleted_at",owner_user_id:"in.("+ids.join(",")+")",limit:10000});
-    const [rr,ll]=await Promise.all([sb(env,"GET",ru.pathname+ru.search,{auth:user.access_token}),sb(env,"GET",lr.pathname+lr.search,{auth:user.access_token})]);
+    const [rr,ll]=await Promise.all([sb(env,"GET",ru.pathname+ru.search,{auth:user.access_token,debugStage:"admin_members.user_roles"}),sb(env,"GET",lr.pathname+lr.search,{auth:user.access_token,debugStage:"admin_members.listings"})]);
     for(const x of rr||[])roles[x.user_id]=x.role||"user";
     for(const x of ll||[]){const id=x.owner_user_id;if(!counts[id])counts[id]={total:0,active:0,pending:0,published:0,sold:0,rejected:0,deleted:0};const c=counts[id];c.total++;if(x.deleted_at)c.deleted++;else{c.active++;if(c[x.status]!=null)c[x.status]++;}}
   }
