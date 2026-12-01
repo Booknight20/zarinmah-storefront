@@ -1,4 +1,5 @@
-const STAGING_URL = "https://qijahxokldkaqmjinfvy.supabase.co";
+import { resolveSupabaseConfig } from "../_shared/supabase-env.js";
+function supabaseUrl(env){return resolveSupabaseConfig(env).url;}
 const MAX_BODY = 5 * 1024 * 1024;
 const PROVINCES = new Set(["آذربایجان شرقی","آذربایجان غربی","اردبیل","اصفهان","البرز","ایلام","بوشهر","تهران","چهارمحال و بختیاری","خراسان جنوبی","خراسان رضوی","خراسان شمالی","خوزستان","زنجان","سمنان","سیستان و بلوچستان","فارس","قزوین","قم","کردستان","کرمان","کرمانشاه","کهگیلویه و بویراحمد","گلستان","گیلان","لرستان","مازندران","مرکزی","هرمزگان","همدان","یزد"]);
 const DEFAULT_PAYMENT = { method:"manual_card_transfer", enabled:false, card_number:"", card_owner:"", instructions:"پس از واریز وجه، تصویر رسید و شماره پیگیری را ثبت کنید.", receipt_deadline_hours:24, gateway_enabled:false, gateway_provider:null };
@@ -22,10 +23,11 @@ function validNationalId(v){
 }
 function qurl(base,path,params={}){const u=new URL(base+path);for(const [k,v] of Object.entries(params))if(v!==undefined&&v!==null&&v!=="")u.searchParams.set(k,String(v));return u;}
 async function sb(env,method,path,{auth=null,publicRead=false,body=null,headers={},debugStage=null}={}){
-  const base=String(env.SUPABASE_URL||"").replace(/\/$/,"");
-  const pub=String(env.PUBLIC_SUPABASE_PUBLISHABLE_KEY||env.SUPABASE_PUBLISHABLE_KEY||"");
+  const config=resolveSupabaseConfig(env);
+  const base=config.url;
+  const pub=config.publishableKey;
   const service=String(env.SUPABASE_SERVICE_ROLE_KEY||"");
-  if(base!==STAGING_URL||!pub)throw fail("تنظیمات Supabase Staging کامل یا معتبر نیست.",503);
+
   const token=auth||(publicRead?pub:service);
   if(!token)throw fail("اعتبارنامه امن سرور تنظیم نشده است.",503);
   const h={apikey:publicRead?pub:(auth?pub:service),Authorization:"Bearer "+token,Accept:"application/json",...headers};
@@ -43,7 +45,7 @@ async function authUser(request,env){
   return {id:user.id,phone:user.phone||"",email:user.email||"",access_token:auth.slice(7)};
 }
 async function profileFor(user,env){
-  const u=qurl(STAGING_URL,"/rest/v1/profiles",{id:"eq."+user.id,select:"id,full_name,mobile,email,username,province,city,address,national_id,is_active",limit:1});
+  const u=qurl(supabaseUrl(env),"/rest/v1/profiles",{id:"eq."+user.id,select:"id,full_name,mobile,email,username,province,city,address,national_id,is_active",limit:1});
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];
   return rows[0]||null;
 }
@@ -55,7 +57,7 @@ async function requireComplete(user,env){
   return p;
 }
 async function roleFor(user,env){
-  const u=qurl(STAGING_URL,"/rest/v1/user_roles",{user_id:"eq."+user.id,select:"role",limit:1});
+  const u=qurl(supabaseUrl(env),"/rest/v1/user_roles",{user_id:"eq."+user.id,select:"role",limit:1});
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];
   return rows[0]?.role||"user";
 }
@@ -66,7 +68,7 @@ async function requireRole(user,env,roles=["admin"]){
   return role;
 }
 async function setting(env,key,auth=null,fallback={}){
-  const u=qurl(STAGING_URL,"/rest/v1/zarinmah_site_settings",{setting_key:"eq."+key,select:"setting_value",limit:1});
+  const u=qurl(supabaseUrl(env),"/rest/v1/zarinmah_site_settings",{setting_key:"eq."+key,select:"setting_value",limit:1});
   const rows=await sb(env,"GET",u.pathname+u.search,{auth,publicRead:!auth})||[];
   return rows[0]?.setting_value&&typeof rows[0].setting_value==="object"?{...fallback,...rows[0].setting_value}:fallback;
 }
@@ -106,21 +108,21 @@ async function upload(env,user,bucket,path,file,allowed){
   const bytes=new Uint8Array(await file.arrayBuffer());
   const valid=type==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==="image/png"?bytes.slice(0,8).join(",")==="137,80,78,71,13,10,26,10":type==="image/webp"?String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP":type==="application/pdf"?String.fromCharCode(...bytes.slice(0,5))==="%PDF-":false;
   if(!valid)throw fail("محتوای فایل معتبر نیست.");
-  const base=STAGING_URL,encoded=path.split("/").map(encodeURIComponent).join("/");
+  const base=supabaseUrl(env),encoded=path.split("/").map(encodeURIComponent).join("/");
   const res=await fetch(base+"/storage/v1/object/"+bucket+"/"+encoded,{method:"POST",headers:{apikey:env.PUBLIC_SUPABASE_PUBLISHABLE_KEY||env.SUPABASE_PUBLISHABLE_KEY,Authorization:"Bearer "+user.access_token,"Content-Type":type,"x-upsert":"false"},body:bytes});
   if(!res.ok)throw fail("بارگذاری فایل در فضای ذخیره‌سازی ناموفق بود.",502);
   return {path,url:bucket==="listing-images"?base+"/storage/v1/object/public/"+bucket+"/"+encoded:path,type};
 }
 async function deleteObject(env,user,bucket,path){
   if(!path)return;const encoded=path.split("/").map(encodeURIComponent).join("/");
-  await fetch(STAGING_URL+"/storage/v1/object/"+bucket+"/"+encoded,{method:"DELETE",headers:{apikey:env.PUBLIC_SUPABASE_PUBLISHABLE_KEY||env.SUPABASE_PUBLISHABLE_KEY,Authorization:"Bearer "+user.access_token}});
+  await fetch(supabaseUrl(env)+"/storage/v1/object/"+bucket+"/"+encoded,{method:"DELETE",headers:{apikey:env.PUBLIC_SUPABASE_PUBLISHABLE_KEY||env.SUPABASE_PUBLISHABLE_KEY,Authorization:"Bearer "+user.access_token}});
 }
 async function getSiteSlogans(env,auth=null){
   const fallback={slogans:[{first:"درخشش طلا،",second:"با خیال آسوده"},{first:"زیبایی ماندگار،",second:"برای انتخابی هوشمندانه"},{first:"خرید و فروش طلا،",second:"شفاف و ساده"}],topline:"زرین ماه؛ انتخابی درخشان برای خرید و فروش طلا",duration:5,mode:"rotate"};
   return setting(env,"homepage_slogans",auth,fallback);
 }
 async function getPublicListings(env){
-  const u=qurl(STAGING_URL,"/rest/v1/listings",{select:"id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,image_url_2,created_at,status,deleted_at",status:"in.(published,sold)",deleted_at:"is.null",order:"created_at.desc",limit:100});
+  const u=qurl(supabaseUrl(env),"/rest/v1/listings",{select:"id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,image_url_2,created_at,status,deleted_at",status:"in.(published,sold)",deleted_at:"is.null",order:"created_at.desc",limit:100});
   const rows=await sb(env,"GET",u.pathname+u.search,{publicRead:true})||[];
   return {ok:true,listings:rows.map(publicListing)};
 }
@@ -131,11 +133,11 @@ async function getAdminMembers(user,env,q){
   const p={select:"id,full_name,mobile,province,city,address,national_id,is_active,created_at,updated_at",order:"created_at.desc",limit:10000};
   if(search)p.or="(full_name.ilike.*"+search+"*,mobile.ilike.*"+search+"*)";
   if(status==="active")p.is_active="eq.true";if(status==="inactive")p.is_active="eq.false";
-  const u=qurl(STAGING_URL,"/rest/v1/profiles",p),members=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token,debugStage:"admin_members.profiles"})||[];
+  const u=qurl(supabaseUrl(env),"/rest/v1/profiles",p),members=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token,debugStage:"admin_members.profiles"})||[];
   const ids=members.map(x=>x.id).filter(Boolean);let roles={},counts={};
   if(ids.length){
-    const ru=qurl(STAGING_URL,"/rest/v1/user_roles",{select:"user_id,role",user_id:"in.("+ids.join(",")+")",limit:10000});
-    const lr=qurl(STAGING_URL,"/rest/v1/listings",{select:"owner_user_id,status,deleted_at",owner_user_id:"in.("+ids.join(",")+")",limit:10000});
+    const ru=qurl(supabaseUrl(env),"/rest/v1/user_roles",{select:"user_id,role",user_id:"in.("+ids.join(",")+")",limit:10000});
+    const lr=qurl(supabaseUrl(env),"/rest/v1/listings",{select:"owner_user_id,status,deleted_at",owner_user_id:"in.("+ids.join(",")+")",limit:10000});
     const [rr,ll]=await Promise.all([sb(env,"GET",ru.pathname+ru.search,{auth:user.access_token,debugStage:"admin_members.user_roles"}),sb(env,"GET",lr.pathname+lr.search,{auth:user.access_token,debugStage:"admin_members.listings"})]);
     for(const x of rr||[])roles[x.user_id]=x.role||"user";
     for(const x of ll||[]){const id=x.owner_user_id;if(!counts[id])counts[id]={total:0,active:0,pending:0,published:0,sold:0,rejected:0,deleted:0};const c=counts[id];c.total++;if(x.deleted_at)c.deleted++;else{c.active++;if(c[x.status]!=null)c[x.status]++;}}
@@ -179,18 +181,18 @@ async function getAdminStorageUsage(user,env){
 }
 async function getAdminPayments(user,env){
   await requireRole(user,env);
-  const u=qurl(STAGING_URL,"/rest/v1/seller_payment_orders",{select:"*",order:"created_at.desc",limit:100});
+  const u=qurl(supabaseUrl(env),"/rest/v1/seller_payment_orders",{select:"*",order:"created_at.desc",limit:100});
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];
   const ids=[...new Set(rows.map(x=>x.user_id).filter(Boolean))];let profiles={};
-  if(ids.length){const p=qurl(STAGING_URL,"/rest/v1/profiles",{id:"in.("+ids.join(",")+")",select:"id,full_name,mobile,username"});const ps=await sb(env,"GET",p.pathname+p.search,{auth:user.access_token})||[];for(const x of ps)profiles[x.id]=x;}
-  const su=qurl(STAGING_URL,"/rest/v1/seller_subscriptions",{select:"id,user_id,package_code,package_name,price_toman,listing_limit,starts_at,ends_at,status,created_at,payment_order_id",order:"ends_at.desc",limit:200});
+  if(ids.length){const p=qurl(supabaseUrl(env),"/rest/v1/profiles",{id:"in.("+ids.join(",")+")",select:"id,full_name,mobile,username"});const ps=await sb(env,"GET",p.pathname+p.search,{auth:user.access_token})||[];for(const x of ps)profiles[x.id]=x;}
+  const su=qurl(supabaseUrl(env),"/rest/v1/seller_subscriptions",{select:"id,user_id,package_code,package_name,price_toman,listing_limit,starts_at,ends_at,status,created_at,payment_order_id",order:"ends_at.desc",limit:200});
   const subscriptions=await sb(env,"GET",su.pathname+su.search,{auth:user.access_token})||[];
   return {ok:true,payments:rows.map(x=>({...x,customer:profiles[x.user_id]||{}})),subscriptions:subscriptions.map(x=>({...x,customer:profiles[x.user_id]||{}}))};
 }
 async function listingAction(user,env,data,owner=false){
   if(owner)await requireComplete(user,env);else await requireRole(user,env,["admin","listing_manager"]);
   const id=Number(data.listing_id);if(!Number.isSafeInteger(id)||id<1)throw fail("شناسه آگهی معتبر نیست.");
-  const u=qurl(STAGING_URL,"/rest/v1/listings",{id:"eq."+id,select:"id,owner_user_id,status,deleted_at,payment_status"});
+  const u=qurl(supabaseUrl(env),"/rest/v1/listings",{id:"eq."+id,select:"id,owner_user_id,status,deleted_at,payment_status"});
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[];const item=rows[0];if(!item)throw fail("آگهی پیدا نشد.",404);
   if(owner&&item.owner_user_id!==user.id)throw fail("آگهی متعلق به حساب شما نیست.",403);
   const action=clean(data.listing_action,30);
@@ -208,7 +210,7 @@ async function listingAction(user,env,data,owner=false){
 }
 async function savePurchase(data,user,env){
   const profile=await requireComplete(user,env),id=Number(data.listing_id);if(!Number.isSafeInteger(id))throw fail("شناسه آگهی معتبر نیست.");
-  const u=qurl(STAGING_URL,"/rest/v1/listings",{id:"eq."+id,select:"id,title,product_type,status,deleted_at,owner_user_id,seller_mobile",limit:1});
+  const u=qurl(supabaseUrl(env),"/rest/v1/listings",{id:"eq."+id,select:"id,title,product_type,status,deleted_at,owner_user_id,seller_mobile",limit:1});
   const rows=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token})||[],item=rows[0];
   if(!item||item.status!=="published"||item.deleted_at)throw fail("این آگهی دیگر برای خرید در دسترس نیست.");
   if(item.owner_user_id===user.id)throw fail("برای آگهی خودتان نمی‌توانید درخواست خرید ثبت کنید.");
@@ -487,7 +489,7 @@ async function getAction(request,env,user,q){
   if(a==="admin_members")return json(await getAdminMembers(user,env,q));
   if(a==="admin_member_audit"){await requireRole(user,env);const id=clean(q.get("member_id"),80);if(!/^[0-9a-f-]{36}$/i.test(id))throw fail("شناسه عضو معتبر نیست.");const rows=await sb(env,"GET","/rest/v1/admin_audit_logs?select=id,actor_user_id,target_user_id,action,old_values,new_values,created_at&target_user_id=eq."+id+"&order=created_at.desc&limit=50",{auth:user.access_token});return json({ok:true,audit:rows||[]});}
   if(a==="admin_member_listings"){await requireRole(user,env);const id=clean(q.get("member_id"),80);if(!/^[0-9a-f-]{36}$/i.test(id))throw fail("شناسه عضو معتبر نیست.");const rows=await sb(env,"GET","/rest/v1/listings?select=id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,image_url_2,status,created_at,updated_at,deleted_at,invoice_path&owner_user_id=eq."+id+"&deleted_at=is.null&order=created_at.desc&limit=10",{auth:user.access_token});return json({ok:true,member_id:id,listings:(rows||[]).map(x=>({...publicListing(x),invoice_available:!!x.invoice_path}))});}
-  if(a==="admin_invoice"){await requireRole(user,env);const id=Number(q.get("listing_id"));const rows=await sb(env,"GET","/rest/v1/listings?id=eq."+id+"&select=id,invoice_path&limit=1",{auth:user.access_token})||[];const path=rows[0]?.invoice_path;if(!path)throw fail("فاکتور خصوصی برای این آگهی ثبت نشده است.");const encoded=path.split("/").map(encodeURIComponent).join("/");const signed=await sb(env,"POST","/storage/v1/object/sign/listing-invoices/"+encoded,{auth:user.access_token,body:{expiresIn:90}});let url=signed?.signedURL||signed?.signedUrl;if(url?.startsWith("/"))url=STAGING_URL+"/storage/v1"+url;return json({ok:true,url,expires_in:90});}
+  if(a==="admin_invoice"){await requireRole(user,env);const id=Number(q.get("listing_id"));const rows=await sb(env,"GET","/rest/v1/listings?id=eq."+id+"&select=id,invoice_path&limit=1",{auth:user.access_token})||[];const path=rows[0]?.invoice_path;if(!path)throw fail("فاکتور خصوصی برای این آگهی ثبت نشده است.");const encoded=path.split("/").map(encodeURIComponent).join("/");const signed=await sb(env,"POST","/storage/v1/object/sign/listing-invoices/"+encoded,{auth:user.access_token,body:{expiresIn:90}});let url=signed?.signedURL||signed?.signedUrl;if(url?.startsWith("/"))url=supabaseUrl(env)+"/storage/v1"+url;return json({ok:true,url,expires_in:90});}
   if(a==="notifications"){await requireComplete(user,env);const rows=await sb(env,"GET","/rest/v1/user_notifications?select=id,title,message,read_at,created_at,request_id&recipient_user_id=eq."+user.id+"&order=created_at.desc&limit=50",{auth:user.access_token});return json({ok:true,notifications:rows||[]});}
   if(a==="admin_storage_usage")return json(await getAdminStorageUsage(user,env));
   return getPublicListings(env).then(json);
@@ -495,7 +497,7 @@ async function getAction(request,env,user,q){
 export async function onRequest({request,env}){
   if(request.method==="OPTIONS")return json({},204);
   if(request.method!=="GET"&&request.method!=="POST")return json({ok:false,error:"Method not allowed"},405);
-  if(String(env.SUPABASE_URL||"").replace(/\/$/,"")!==STAGING_URL)return json({ok:false,error:"این API فقط به Supabase Staging متصل می‌شود."},503);
+  try{resolveSupabaseConfig(env);}catch{return json({ok:false,error:"تنظیمات اتصال Supabase معتبر نیست."},503);}
   try{
     const q=new URL(request.url).searchParams;
     if(request.method==="GET"){
