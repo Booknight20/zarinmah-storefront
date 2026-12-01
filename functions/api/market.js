@@ -1,3 +1,4 @@
+import { resolveSupabaseConfig } from "../_shared/supabase-env.js";
 const SOURCE_URL = "https://t.me/s/navasanchannel";
 const TGJU_FALLBACK_URL = "https://t.me/s/tgjunews";
 let HISTORY_API_URL = "";
@@ -804,11 +805,14 @@ async function handler(req, res) {
 
 // Cloudflare Pages Function adapter. Secrets are bound only at runtime.
 export async function onRequest({ request, env }) {
-  const configuredUrl = String(env.SUPABASE_URL || "").replace(/\/$/, "");
-  const expectedUrl = "https://qijahxokldkaqmjinfvy.supabase.co";
-  if (configuredUrl !== expectedUrl || !env.SUPABASE_SERVICE_ROLE_KEY) {
+  let config;
+  try { config = resolveSupabaseConfig(env); } catch {
+    return Response.json({ ok: false, error: "Supabase deployment configuration is invalid." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+  const configuredUrl = config.url;
+  if (!env.SUPABASE_SERVICE_ROLE_KEY) {
     return Response.json(
-      { ok: false, error: "Staging market service is not configured." },
+      { ok: false, error: "Supabase market service is not configured." },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
