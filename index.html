@@ -2471,7 +2471,7 @@ let currentUserProfile = null;
 let currentUserRole = 'user';
 let profileReady = false;
 
-const ROLE_LABELS = { admin: 'مدیر کل', listing_manager: 'مدیر آگهی‌ها', member_manager: 'مدیر اعضا', user: 'کاربر عادی' };
+const ROLE_LABELS = { admin: 'مدیر کل', listing_manager: 'مدیر آگهی‌ها', user: 'کاربر عادی' };
 const ROLE_DESCRIPTIONS = {
   admin: {
     summary: "مدیریت کامل سامانه و نظارت بر همه بخش‌ها.",
@@ -2479,14 +2479,9 @@ const ROLE_DESCRIPTIONS = {
     limits: "تنها مدیر کل فعلی است و این نقش از پنل به عضو دیگری واگذار نمی‌شود."
   },
   listing_manager: {
-    summary: "بررسی و مدیریت آگهی‌ها و درخواست‌های خرید.",
-    permissions: "مشاهده آگهی‌های اعضا؛ بررسی، تأیید، رد و مدیریت وضعیت آگهی‌ها؛ رسیدگی به درخواست‌های خرید و مشاهده اطلاعات ضروری تماس برای انجام وظیفه.",
-    limits: "بدون دسترسی به فاکتور خصوصی، کد ملی، مدیریت اعضا، تغییر نقش‌ها یا تنظیمات مدیریتی."
-  },
-  member_manager: {
-    summary: "رسیدگی به حساب‌ها و اطلاعات اعضای سامانه.",
-    permissions: "جست‌وجوی اعضا؛ مشاهده اطلاعات پروفایل و نشانی؛ مشاهده آگهی‌های هر عضو و جزئیات آن‌ها؛ ویرایش اطلاعات مجاز و فعال یا غیرفعال کردن حساب‌ها.",
-    limits: "بدون دسترسی به کد ملی، فاکتور خصوصی، تأیید یا رد آگهی‌ها، مدیریت درخواست‌های خرید یا تغییر نقش اعضا."
+    summary: "مدیریت کامل امور روزمره آگهی‌ها و رسیدگی به درخواست‌های خرید.",
+    permissions: "مشاهده همه آگهی‌ها و اطلاعات تماس فروشندگان؛ مشاهده درخواست‌های خرید و اطلاعات تماس خریداران؛ انتشار، رد، حذف، بازگردانی و تغییر وضعیت آگهی‌ها؛ مشاهده فاکتورهای خصوصی آگهی‌ها.",
+    limits: "بدون دسترسی به کد ملی اعضا، مدیریت اعضا و نقش‌ها، تأیید پرداخت‌ها، مدیریت اشتراک‌ها یا تغییر تنظیمات اصلی و مالی سایت."
   },
   user: {
     summary: "استفاده عادی از امکانات خریدوفروش زرین ماه.",
@@ -2509,7 +2504,7 @@ const renderRoleDescription = (role, className = "admin-role-description") => {
 };
 const isSuperAdmin = () => currentUserRole === 'admin';
 const canManageListings = () => ['admin', 'listing_manager'].includes(currentUserRole);
-const canManageMembers = () => ['admin', 'member_manager'].includes(currentUserRole);
+const canManageMembers = () => currentUserRole === 'admin';
 const canOpenAdminWorkspace = () => isSuperAdmin() || canManageListings() || canManageMembers();
 let profileRequestId = 0;
 let profileLoadingUserId = null;
@@ -4068,7 +4063,7 @@ function renderListingCards(box, items, admin, listingManager = false) {
 
     const actions = makeElement("div", "account-actions");
     if (staff) {
-      if (admin && item.invoice_available) actions.appendChild(invoiceActionButton(item.id));
+      if ((admin || listingManager) && item.invoice_available) actions.appendChild(invoiceActionButton(item.id));
       if (item.deleted_at) {
         actions.appendChild(accountActionButton("بازیابی", "restore", item.id));
       } else {
@@ -4110,7 +4105,7 @@ function invoiceActionButton(listingId) {
 }
 
 async function openAdminInvoice(listingId) {
-  if (!currentAuthSession?.access_token || currentUserRole !== "admin") return;
+  if (!currentAuthSession?.access_token || !canManageListings()) return;
   const invoiceWindow = window.open("about:blank", "_blank");
   try {
     const params = new URLSearchParams({ action: "admin_invoice", listing_id: String(listingId) });
@@ -4351,7 +4346,7 @@ function renderAdminMembers(box, data) {
     return select;
   };
   const statusFilter=makeFilter([["all","همه وضعیت‌ها"],["active","فقط فعال"],["inactive","فقط غیرفعال"]],adminMembersStatus,v=>adminMembersStatus=v);
-  const roleFilter=makeFilter([["all","همه نقش‌ها"],["user","کاربر عادی"],["listing_manager","مدیر آگهی‌ها"],["member_manager","مدیر اعضا"],["admin","مدیر کل"]],adminMembersRole,v=>adminMembersRole=v);
+  const roleFilter=makeFilter([["all","همه نقش‌ها"],["user","کاربر عادی"],["listing_manager","مدیر آگهی‌ها"],["admin","مدیر کل"]],adminMembersRole,v=>adminMembersRole=v);
   const listingFilter=makeFilter([["all","همه اعضا"],["with","دارای آگهی"],["without","بدون آگهی"]],adminMembersListings,v=>adminMembersListings=v);
   const sortFilter=makeFilter([["newest","جدیدترین عضویت"],["oldest","قدیمی‌ترین عضویت"],["most_listings","بیشترین آگهی"]],adminMembersSort,v=>adminMembersSort=v);
   toolbar.append(search,apply,statusFilter,roleFilter,listingFilter,sortFilter);
@@ -4441,10 +4436,10 @@ function renderAdminMembers(box, data) {
       const roleWrap = makeElement("label", "admin-member-role-control");
       roleWrap.appendChild(makeElement("small", "", "تغییر نقش عضو"));
       const roleSelect = document.createElement("select");
-      [["user","کاربر عادی"],["listing_manager","مدیر آگهی‌ها"],["member_manager","مدیر اعضا"]].forEach(([value,label]) => {
+      [["user","کاربر عادی"],["listing_manager","مدیر آگهی‌ها"]].forEach(([value,label]) => {
         const option = document.createElement("option"); option.value = value; option.textContent = label; roleSelect.appendChild(option);
       });
-      roleSelect.value = ["user","listing_manager","member_manager"].includes(member.role) ? member.role : "user";
+      roleSelect.value = ["user","listing_manager"].includes(member.role) ? member.role : "user";
       const roleSummary = makeElement("p", "admin-member-role-summary", ROLE_DESCRIPTIONS[roleSelect.value]?.summary || ROLE_DESCRIPTIONS.user.summary);
       roleSelect.addEventListener("change", () => {
         const nextRole = roleSelect.value;
@@ -4644,7 +4639,7 @@ function renderAdminMemberListings(memberId, panel, data) {
       image.src = url;
       detail.appendChild(image);
     });
-    if (item.invoice_available && isSuperAdmin()) {
+    if (item.invoice_available && canManageListings()) {
       const actions = makeElement("div", "account-actions");
       actions.appendChild(invoiceActionButton(item.id));
       detail.appendChild(actions);
@@ -4669,7 +4664,7 @@ function renderAdminMemberListings(memberId, panel, data) {
 
 async function updateAdminMemberRole(member, nextRole) {
   const previousRole = member.role || "user";
-  if (!isSuperAdmin() || !["user","listing_manager","member_manager"].includes(nextRole)) return;
+  if (!isSuperAdmin() || !["user","listing_manager"].includes(nextRole)) return;
   if (nextRole === previousRole) return;
   const labels = ROLE_LABELS;
   const confirmed = window.confirm(
