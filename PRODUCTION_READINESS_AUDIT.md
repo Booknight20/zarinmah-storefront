@@ -126,3 +126,24 @@ No database migration or production cutover has been performed.
 3. `20261201000300_production_rpc_functions.sql` — reviewed RPC/trigger functions with pinned search paths and authenticated-only execute grants; seller listing creation adds server-side profile completeness checks.
 
 All three files are preparation only. They have not been run against either Supabase project. They must receive a final SQL review and be tested on a disposable copy before Production approval.
+
+
+### Isolated Cloudflare Production project created and smoke-tested
+
+- New Pages project: `zarinmah-cloudflare-production`
+- Production branch: `migration/cloudflare-production-2026-12-01`
+- Temporary URL: `https://zarinmah-cloudflare-production.pages.dev/`
+- Cloudflare deployment status: `Success`
+- No custom domain attached.
+- No environment variables or secrets configured.
+- Existing Preview project/settings and main DNS were not changed.
+
+Smoke test:
+- Homepage serves the Persian ZarinMah static site.
+- `/api/listings-native` returns the expected fail-closed JSON error because Production environment bindings are intentionally not configured yet.
+- `/api/public-config` serves the null public config while bindings are absent.
+- This is expected at this stage and confirms the deployment does not silently connect to Staging or Production without an explicit environment configuration.
+
+### Draft validation
+
+A lightweight lexical validation was run on all three SQL draft files: parentheses are balanced, dollar-quoted function bodies/comments/strings are closed, and each file has BEGIN/COMMIT framing. This is not a substitute for execution against a disposable PostgreSQL branch; no migration has been executed.
