@@ -114,7 +114,7 @@ export async function onRequest({ request, env }) {
     const userId = String(authUser.id || "");
     const phone = String(authUser.phone || "");
     const email = String(authUser.email || "").toLowerCase();
-    if (!userId || (!/^\+?[0-9]{8,15}$/.test(phone.replace(/\D/g, "")) && !(base === STAGING_URL && email))) {
+    if (!userId || (!/^\+?[0-9]{8,15}$/.test(phone.replace(/\D/g, "")) && !(base === "https://qijahxokldkaqmjinfvy.supabase.co" && email))) {
       return json({ ok: false, error: "حساب کاربری باید شماره موبایل تأییدشده داشته باشد." }, 401);
     }
 
