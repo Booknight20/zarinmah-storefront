@@ -4901,7 +4901,7 @@ function renderAccountPanel(data) {
   [listingsBox, requestsBox, adminBox, paymentsBox].filter(Boolean).forEach(box => box.replaceChildren());
   const admin = data.role === "admin";
   const listingManager = data.role === "listing_manager";
-  const hasManagementAccess = ["admin","listing_manager","member_manager"].includes(data.role);
+  const hasManagementAccess = ["admin","listing_manager"].includes(data.role);
   const adminButton = document.getElementById("adminWorkspaceButton");
   if (adminButton) adminButton.style.display = hasManagementAccess ? "inline-block" : "none";
   const pagination = data.pagination || {};
