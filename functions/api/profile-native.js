@@ -1,4 +1,4 @@
-const STAGING_URL = "https://qijahxokldkaqmjinfvy.supabase.co";
+import { resolveSupabaseConfig } from "../_shared/supabase-env.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -43,7 +43,7 @@ async function saveProfile(base, key, authorization, user, data) {
   if (address.length < 10) throw Object.assign(new Error("آدرس کامل محل سکونت را وارد کنید."), { status: 400 });
   if (!validNationalId(nationalId)) throw Object.assign(new Error("کد ملی معتبر ۱۰ رقمی وارد کنید."), { status: 400 });
 
-  const isStagingEmail = base === STAGING_URL && !user.phone && Boolean(user.email);
+  const isStagingEmail = base === "https://qijahxokldkaqmjinfvy.supabase.co" && !user.phone && Boolean(user.email);
   let mobile = String(user.phone || "");
   if (isStagingEmail) {
     mobile = digits(data.mobile).replace(/\D/g, "");
@@ -79,11 +79,12 @@ export async function onRequest({ request, env }) {
   if (request.method === "OPTIONS") return json({}, 204);
   if (request.method !== "GET" && request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
 
-  const base = String(env.SUPABASE_URL || "").replace(/\/$/, "");
-  const key = env.PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || "";
-  if (base !== STAGING_URL || !key) {
-    return json({ ok: false, error: "Staging configuration is incomplete or invalid." }, 503);
+  let config;
+  try { config = resolveSupabaseConfig(env); } catch {
+    return json({ ok: false, error: "Supabase deployment configuration is invalid." }, 503);
   }
+  const base = config.url;
+  const key = config.publishableKey;
 
   const authorization = request.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ") || authorization.length > 4096) {
