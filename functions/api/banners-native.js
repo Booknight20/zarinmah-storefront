@@ -1,4 +1,4 @@
-const STAGING_URL = "https://qijahxokldkaqmjinfvy.supabase.co";
+import { resolveSupabaseConfig } from "../_shared/supabase-env.js";
 const BUCKET = "listing-images";
 const MAX_IMAGE_BYTES = 1450000;
 function json(data, status = 200) {
@@ -40,15 +40,18 @@ async function removeObject(base, key, auth, path) {
 export async function onRequest({ request, env }) {
   if (request.method === "OPTIONS") return json({}, 204);
   if (!["GET", "POST", "DELETE"].includes(request.method)) return json({ ok: false, error: "Method not allowed" }, 405);
-  const base = String(env.SUPABASE_URL || "").replace(/\/$/, "");
-  const key = env.PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || "";
-  if (base !== STAGING_URL || !key) return json({ ok: false, error: "تنظیمات Supabase Staging کامل یا معتبر نیست." }, 503);
+  let config;
+  try { config = resolveSupabaseConfig(env); } catch {
+    return json({ ok: false, error: "تنظیمات اتصال Supabase معتبر نیست." }, 503);
+  }
+  const base = config.url;
+  const key = config.publishableKey;
   try {
     const url = new URL(request.url);
     if (request.method === "GET" && url.searchParams.get("admin") !== "1") {
       const q = new URLSearchParams({ select: "id,title,image_url,target_url,sort_order,is_active,created_at", is_active: "eq.true", order: "sort_order.asc,created_at.desc", limit: "30" });
       const rows = await api(base + "/rest/v1/zarinmah_banners?" + q, { headers: { apikey: key, Authorization: "Bearer " + key } }, "دریافت پوسترهای فعال ناموفق بود.");
-      return json({ ok: true, banners: Array.isArray(rows) ? rows.filter(x => /^https:\/\//i.test(String(x.image_url || ""))) : [], source: "supabase-staging" });
+      return json({ ok: true, banners: Array.isArray(rows) ? rows.filter(x => /^https:\/\//i.test(String(x.image_url || ""))) : [], source: "supabase-" + config.mode });
     }
     const auth = await authorize(request, base, key);
     if (request.method === "GET") {
