@@ -4959,6 +4959,7 @@ function renderAccountPanel(data) {
       }
     } else if (admin || listingManager) {
       card.appendChild(makeElement("p", "", `خریدار: ${item.buyer_name || "—"} · تماس: ${item.buyer_mobile || "—"}`));
+      if (listingManager) card.appendChild(makeElement("p", "", `تماس فروشنده: ${item.seller_contact || "—"}`));
       if (item.status === "approved") {
         card.appendChild(makeElement("p", "account-summary", "فروشنده درخواست را تأیید کرده است؛ اطلاعات تماس برای خریدار نمایش داده می‌شود."));
       }
