@@ -283,7 +283,7 @@ function getPreviousEntry(state, dateString) {
 
 async function readState() {
   if (!HISTORY_API_URL || !HISTORY_WRITE_TOKEN) {
-    throw new Error("Staging market history is not configured");
+    throw new Error("market history is not configured");
   }
   const response = await fetch(
     HISTORY_API_URL + "/rest/v1/market_history_state?id=eq.daily&select=state",
@@ -296,7 +296,7 @@ async function readState() {
       signal: AbortSignal.timeout(10000)
     }
   );
-  if (!response.ok) throw new Error("Staging market history read failed (HTTP " + response.status + ")");
+  if (!response.ok) throw new Error("market history read failed (HTTP " + response.status + ")");
   const rows = await response.json();
   if (Array.isArray(rows) && rows[0]?.state && typeof rows[0].state.days === "object") {
     return rows[0].state;
@@ -306,7 +306,7 @@ async function readState() {
 
 async function writeState(state) {
   if (!HISTORY_API_URL || !HISTORY_WRITE_TOKEN) {
-    throw new Error("Staging market history write credentials are not configured");
+    throw new Error("market history write credentials are not configured");
   }
   const response = await fetch(
     HISTORY_API_URL + "/rest/v1/market_history_state?on_conflict=id",
@@ -327,7 +327,7 @@ async function writeState(state) {
       signal: AbortSignal.timeout(15000)
     }
   );
-  if (!response.ok) throw new Error("Staging market history save failed (HTTP " + response.status + ")");
+  if (!response.ok) throw new Error("market history save failed (HTTP " + response.status + ")");
 }
 
 // =========================================================
