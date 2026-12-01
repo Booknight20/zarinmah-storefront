@@ -80,6 +80,8 @@ export async function onRequest({ request, env }) {
     }
     const role = roles[0]?.role || "user";
     const admin = role === "admin";
+    const listingManager = role === "listing_manager";
+    const staff = admin || listingManager;
     const q = new URL(request.url).searchParams;
     const lp = page(q.get("listings_page")), rp = page(q.get("requests_page"));
     let ls = clean(q.get("listings_status"), 20), rs = clean(q.get("requests_status"), 20);
@@ -87,7 +89,7 @@ export async function onRequest({ request, env }) {
     if (!["all", "pending", "published", "sold", "deleted"].includes(ls)) ls = "all";
     if (!["all", "pending", "forwarded"].includes(rs)) rs = "all";
     const lparams = {
-      select: "id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,status,created_at,updated_at,deleted_at,seller_name,seller_mobile,owner_user_id",
+      select: "id,title,product_type,weight,weight_unit,purity,province,city,description,pricing_method,pricing_value,price,image_url,status,created_at,updated_at,deleted_at,seller_name,seller_mobile,owner_user_id,invoice_path",
       order: "created_at.desc", limit: PAGE_SIZE, offset: (lp - 1) * PAGE_SIZE,
       deleted_at: ls === "deleted" ? "not.is.null" : "is.null",
     };
@@ -95,7 +97,7 @@ export async function onRequest({ request, env }) {
       select: "id,listing_id,buyer_name,buyer_mobile,message,status,created_at,updated_at,buyer_user_id",
       order: "created_at.desc", limit: 1000, offset: 0,
     };
-    if (!admin) { lparams.owner_user_id = "eq." + user.id; rparams.buyer_user_id = "eq." + user.id; }
+    if (!staff) { lparams.owner_user_id = "eq." + user.id; rparams.buyer_user_id = "eq." + user.id; }
     if (ls === "pending" || ls === "published" || ls === "sold") lparams.status = "eq." + ls;
     if (rs === "pending" || rs === "forwarded") rparams.status = "eq." + rs;
     if (lsearch) { const t = "*" + lsearch + "*"; lparams.or = "(title.ilike." + t + ",product_type.ilike." + t + ",seller_name.ilike." + t + ",seller_mobile.ilike." + t + ",city.ilike." + t + ")"; }
@@ -121,7 +123,7 @@ export async function onRequest({ request, env }) {
     ]);
 
     let sellerRequests = [];
-    if (!admin) {
+    if (!staff) {
       const { rows: ownedListings } = await rest(base, key, headersAuth, "/rest/v1/listings", {
         owner_user_id: "eq." + user.id, deleted_at: "is.null",
         select: "id", limit: 1000,
@@ -157,13 +159,16 @@ export async function onRequest({ request, env }) {
       const listing = listingMap[String(row.listing_id)] || {};
       const out = { ...row, listing_title: listing.title || listing.product_type || ("آگهی شماره " + row.listing_id) };
       // No buyer access fee: reveal seller contact only after approval.
-      if (!row.is_seller_request && ["approved", "paid"].includes(row.status)) out.seller_contact = listing.seller_mobile || null;
-      if (!admin && !row.is_seller_request) delete out.buyer_mobile;
+      if (listingManager || (!row.is_seller_request && ["approved", "paid"].includes(row.status))) out.seller_contact = listing.seller_mobile || null;
+      if (!staff && !row.is_seller_request) delete out.buyer_mobile;
       return out;
     });
     const packages = Array.isArray(tariffConfig.packages) ? tariffConfig.packages.filter(p => p && p.active === true) : [];
+    const listings = listingsResult.rows.map(({ invoice_path, ...item }) => ({
+      ...item, invoice_available: Boolean(invoice_path),
+    }));
     return json({
-      ok: true, profile, role, listings: listingsResult.rows, purchase_requests: purchaseRequests,
+      ok: true, profile, role, listings, purchase_requests: purchaseRequests,
       payment_orders: paymentResult.rows, payment_config: paymentConfig, seller_packages: packages,
       seller_subscriptions: subscriptionResult.rows,
       pagination: {
