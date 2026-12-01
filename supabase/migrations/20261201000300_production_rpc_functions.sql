@@ -369,7 +369,7 @@ begin
   select coalesce(setting_value,'{}'::jsonb) into v_payment from public.zarinmah_site_settings where setting_key='seller_payment_config';
   v_free_quota:=greatest(0,least(100,coalesce(nullif(v_tariff->>'free_listing_quota','')::integer,3)));
   v_fee:=greatest(0,coalesce(nullif(v_tariff->>'listing_price_toman','')::bigint,25000));
-  v_duration:=greatest(1,least(365,coalesce(nullif(v_tariff->>'listing_duration_days','')::integer,30));
+  v_duration:=greatest(1,least(365,coalesce(nullif(v_tariff->>'listing_duration_days','')::integer,30)));
 
   select listing_limit into v_package_limit from public.seller_subscriptions
    where user_id=v_user_id and status='active' and starts_at<=now() and ends_at>now()
