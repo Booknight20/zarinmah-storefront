@@ -131,17 +131,15 @@ async function getAdminMembers(user,env,q){
   const p={select:"id,full_name,mobile,province,city,address,national_id,is_active,created_at,updated_at",order:"created_at.desc",limit:10000};
   if(search)p.or="(full_name.ilike.*"+search+"*,mobile.ilike.*"+search+"*)";
   if(status==="active")p.is_active="eq.true";if(status==="inactive")p.is_active="eq.false";
-  // Authorization is checked above with the caller's JWT. Use the server-only
-  // service-role credential for the subsequent admin data reads so RLS policies
-  // intended for ordinary users cannot block the verified admin workspace.
-  const u=qurl(STAGING_URL,"/rest/v1/profiles",p),members=await sb(env,"GET",u.pathname+u.search,{debugStage:"admin_members.profiles"})||[];
-  const [rr,ll]=await Promise.all([
-    sb(env,"GET","/rest/v1/user_roles?select=user_id,role&limit=10000",{debugStage:"admin_members.user_roles"}),
-    sb(env,"GET","/rest/v1/listings?select=owner_user_id,status,deleted_at&limit=10000",{debugStage:"admin_members.listings"})
-  ]);
-  const roles={},counts={};
-  for(const x of rr||[])roles[x.user_id]=x.role||"user";
-  for(const x of ll||[]){const id=x.owner_user_id;if(!id)continue;if(!counts[id])counts[id]={total:0,active:0,pending:0,published:0,sold:0,rejected:0,deleted:0};const c=counts[id];c.total++;if(x.deleted_at)c.deleted++;else{c.active++;if(c[x.status]!=null)c[x.status]++;}}
+  const u=qurl(STAGING_URL,"/rest/v1/profiles",p),members=await sb(env,"GET",u.pathname+u.search,{auth:user.access_token,debugStage:"admin_members.profiles"})||[];
+  const ids=members.map(x=>x.id).filter(Boolean);let roles={},counts={};
+  if(ids.length){
+    const ru=qurl(STAGING_URL,"/rest/v1/user_roles",{select:"user_id,role",user_id:"in.("+ids.join(",")+")",limit:10000});
+    const lr=qurl(STAGING_URL,"/rest/v1/listings",{select:"owner_user_id,status,deleted_at",owner_user_id:"in.("+ids.join(",")+")",limit:10000});
+    const [rr,ll]=await Promise.all([sb(env,"GET",ru.pathname+ru.search,{auth:user.access_token,debugStage:"admin_members.user_roles"}),sb(env,"GET",lr.pathname+lr.search,{auth:user.access_token,debugStage:"admin_members.listings"})]);
+    for(const x of rr||[])roles[x.user_id]=x.role||"user";
+    for(const x of ll||[]){const id=x.owner_user_id;if(!counts[id])counts[id]={total:0,active:0,pending:0,published:0,sold:0,rejected:0,deleted:0};const c=counts[id];c.total++;if(x.deleted_at)c.deleted++;else{c.active++;if(c[x.status]!=null)c[x.status]++;}}
+  }
   let rows=members.map(x=>({...x,role:roles[x.id]||"user",listing_counts:counts[x.id]||{total:0,active:0,pending:0,published:0,sold:0,rejected:0,deleted:0}}));
   if(role!=="all")rows=rows.filter(x=>x.role===role);
   const lf=q.get("members_listings")||"all";if(lf==="with")rows=rows.filter(x=>x.listing_counts.total);if(lf==="without")rows=rows.filter(x=>!x.listing_counts.total);
