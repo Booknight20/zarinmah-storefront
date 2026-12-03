@@ -2393,7 +2393,7 @@ footer { border-top:1px solid rgba(216,180,91,.14); }
 <div class="toast" id="toast" role="status"></div>
 
 <script src="/api/public-config"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- Supabase SDK is loaded asynchronously by supabaseReady below. -->
 <script>
 const LISTINGS_API = '/api/listings';
 const MARKET_API = '/api/market';
@@ -2438,17 +2438,25 @@ const majorCitiesByProvince = {
 const SUPABASE_URL = String(window.ZARINMAH_PUBLIC_CONFIG?.supabaseUrl || '').replace(/\/$/, '');
 const SUPABASE_PUBLISHABLE_KEY = String(window.ZARINMAH_PUBLIC_CONFIG?.publishableKey || '');
 const IS_ZARINMAH_STAGING = SUPABASE_URL === 'https://qijahxokldkaqmjinfvy.supabase.co';
-// Public storefront data must remain usable even if the optional auth CDN is blocked.
+// Load the optional authentication SDK asynchronously so it cannot block
+// storefront HTML parsing and public market/listing requests.
+const loadSupabaseSdk = src => new Promise((resolve, reject) => {
+  const script = document.createElement('script');
+  script.src = src;
+  script.async = true;
+  script.onload = () => window.supabase?.createClient
+    ? resolve()
+    : reject(new Error('Supabase SDK loaded without createClient.'));
+  script.onerror = () => reject(new Error('Supabase SDK source failed: ' + src));
+  document.head.appendChild(script);
+});
 const supabaseReady = (async () => {
   if (!window.supabase?.createClient) {
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://unpkg.com/@supabase/supabase-js@2';
-      script.async = true;
-      script.onload = resolve;
-      script.onerror = () => reject(new Error('Supabase authentication library could not be loaded.'));
-      document.head.appendChild(script);
-    });
+    try {
+      await loadSupabaseSdk('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
+    } catch (primaryError) {
+      await loadSupabaseSdk('https://unpkg.com/@supabase/supabase-js@2');
+    }
   }
   if (!window.supabase?.createClient) {
     throw new Error('Supabase authentication library is unavailable.');
